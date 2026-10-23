@@ -1,0 +1,94 @@
+export type Unit = 'reps' | 'seconds';
+
+export type Profile = {
+  id: 1;
+  display_name: string | null;
+  experience: 'beginner' | 'intermediate' | 'advanced';
+  xp: number;
+  level: number;
+  timezone: string;
+  audio_autoplay: number;
+  onboarding_done: number;
+};
+
+export type Exercise = {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  cues: string | null;
+  category: 'strength' | 'flexibility' | 'balance' | 'cardio' | 'skill' | 'other';
+  discipline: string | null;
+  difficulty: number;
+  default_unit: Unit;
+  unilateral: number;
+  score_strength: number;
+  score_flexibility: number;
+  score_cardio: number;
+  score_balance: number;
+  is_custom: number;
+};
+
+export type RoutineItem = {
+  id: string;
+  routine_id: string;
+  position: number;
+  exercise_id: string;
+  superset_group: number | null;
+  unit: Unit;
+  sets_min: number;
+  sets_max: number;
+  target_min: number;
+  target_max: number;
+  rest_seconds: number;
+  inner_rest_seconds: number | null;
+  eccentric: number;
+  resistance: 'none' | 'weight' | 'band' | 'counterweight';
+  load_kg: number | null;
+  rpe_target: number | null;
+  notes: string | null;
+};
+
+export type Routine = {
+  id: string;
+  name: string;
+  description: string | null;
+  source: 'builtin' | 'generated' | 'custom' | 'imported';
+  est_minutes: number | null;
+};
+
+export type Journey = {
+  id: string;
+  name: string;
+  description: string | null;
+  source: 'builtin' | 'generated' | 'custom' | 'imported';
+  status: 'draft' | 'active' | 'paused' | 'done' | 'archived';
+  schedule_kind: 'weekdays' | 'every_n_days' | 'cycle';
+  weekdays: string | null;
+  every_n_days: number | null;
+  cycle_length_days: number | null;
+  duration_weeks: number | null;
+  session_minutes: number | null;
+  deload_every_weeks: number | null;
+  progression_mode: 'auto' | 'manual';
+  start_date: string | null;
+};
+
+export type PlannedSession = {
+  id: string;
+  journey_id: string;
+  routine_id: string;
+  scheduled_on: string;
+  status: 'planned' | 'done' | 'skipped' | 'moved';
+};
+
+export type CoachMessage = {
+  id: string;
+  kind: 'tip' | 'unlock' | 'checkin' | 'warning' | 'congrats';
+  rule: string;
+  title: string;
+  body: string;
+  action: string | null;
+  status: 'new' | 'read' | 'dismissed' | 'snoozed';
+  created_at: string;
+};

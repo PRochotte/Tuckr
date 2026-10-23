@@ -1,0 +1,194 @@
+import type { SQLiteDatabase } from 'expo-sqlite';
+
+import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
+import { getRoutineWithItems } from './programs';
+import type { RoutineItem } from './types';
+import { localDate, nowIso, uuid } from './util';
+
+export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
+export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds' };
+
+export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string; plannedSessionId?: string | null }): Promise<string> {
+  // resume an unfinished session for the same routine instead of opening a second one
+  const open = await db.getFirstAsync<{ id: string }>(
+    "select id from workout_sessions where status = 'in_progress' and routine_id = ? order by started_at desc limit 1",
+    opts.routineId,
+  );
+  if (open) return open.id;
+  const { routine } = await getRoutineWithItems(db, opts.routineId);
+  const id = uuid();
+  await db.runAsync(
+    "insert into workout_sessions (id, planned_session_id, routine_id, routine_name, started_at, status) values (?, ?, ?, ?, ?, 'in_progress')",
+    id, opts.plannedSessionId ?? null, opts.routineId, routine?.name ?? 'Séance', nowIso(),
+  );
+  return id;
+}
+
+export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
+  const session = await db.getFirstAsync<{ id: string; routine_id: string | null; routine_name: string; status: string; started_at: string; ended_at: string | null; xp_earned: number }>(
+    'select * from workout_sessions where id = ?',
+    sessionId,
+  );
+  if (!session) return null;
+  const { items } = session.routine_id ? await getRoutineWithItems(db, session.routine_id) : { items: [] };
+  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null }>('select exercise_id, next_target from exercise_progress');
+  const next = new Map(progress.map((p) => [p.exercise_id, p.next_target]));
+  const plan: PlanItem[] = items.map((i) => ({ ...i, next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max) }));
+  const sets = await db.getAllAsync<LoggedSet>('select exercise_id, routine_item_id, set_no, value, unit from set_logs where workout_session_id = ? order by logged_at', sessionId);
+  return { session, plan, sets };
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number) {
+  await db.runAsync(
+    `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, logged_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, logged_at = excluded.logged_at`,
+    uuid(), sessionId, item.id, item.exercise_id, setNo, item.unit, item.next_target, value, item.load_kg, item.eccentric, nowIso(),
+  );
+}
+
+export type Summary = {
+  xp: number;
+  sets: number;
+  prs: { name: string; value: number; unit: string }[];
+  progressed: { name: string; from: number; to: number; unit: string }[];
+  mastered: { name: string; nextName: string | null }[];
+  unlocks: Unlock[];
+};
+
+// One transaction: closes the session, applies progression, records PRs, XP and coach tiers.
+export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Promise<Summary> {
+  const data = await getWorkout(db, sessionId);
+  if (!data) throw new Error('Séance introuvable');
+  const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], mastered: [], unlocks: [] };
+
+  await db.withTransactionAsync(async () => {
+    // guard: finishing twice must not award XP twice
+    const res = await db.runAsync("update workout_sessions set status = 'finished', ended_at = ? where id = ? and status = 'in_progress'", nowIso(), sessionId);
+    if (res.changes === 0) return;
+    const t = nowIso();
+
+    for (const item of data.plan) {
+      const values = data.sets.filter((s) => s.exercise_id === item.exercise_id).map((s) => s.value);
+      if (values.length === 0) continue;
+
+      // ---- progression: rep-range rule (architecture.md)
+      const p = await db.getFirstAsync<{ next_target: number | null; streak_success: number; streak_fail: number; mastery: number }>(
+        'select next_target, streak_success, streak_fail, mastery from exercise_progress where exercise_id = ?',
+        item.exercise_id,
+      );
+      const step = item.unit === 'seconds' ? 5 : 1;
+      let next = item.next_target;
+      let success = p?.streak_success ?? 0;
+      let fail = p?.streak_fail ?? 0;
+      const hit = values.length >= item.sets_min && values.every((v) => v >= item.next_target);
+      const missed = values.some((v) => v < item.target_min);
+      let mastered = false;
+      if (hit) {
+        fail = 0;
+        if (next < item.target_max) {
+          next = Math.min(item.target_max, next + step);
+          success = 0;
+        } else {
+          success += 1;
+          if (success >= 2) mastered = true;
+        }
+      } else if (missed) {
+        success = 0;
+        fail += 1;
+        if (fail >= 2) {
+          next = Math.max(item.target_min, next - step);
+          fail = 0;
+        }
+      }
+      const span = Math.max(1, item.target_max - item.target_min);
+      const mastery = mastered ? 5 : Math.min(4, Math.round((4 * (next - item.target_min)) / span));
+      await db.runAsync(
+        `insert into exercise_progress (exercise_id, mastery, is_mastered, next_sets, next_target, streak_success, streak_fail, last_done_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict(exercise_id) do update set mastery = excluded.mastery, is_mastered = max(is_mastered, excluded.is_mastered),
+           next_target = excluded.next_target, streak_success = excluded.streak_success, streak_fail = excluded.streak_fail,
+           last_done_at = excluded.last_done_at, updated_at = excluded.updated_at`,
+        item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, success, fail, t, t,
+      );
+      if (next !== item.next_target) summary.progressed.push({ name: item.exercise_name, from: item.next_target, to: next, unit: item.unit });
+      if (mastered && (p?.mastery ?? 0) < 5) {
+        const harder = await db.getFirstAsync<{ id: string; name: string }>(
+          'select e.id, e.name from exercise_progressions p join exercises e on e.id = p.harder_id where p.easier_id = ? order by e.difficulty limit 1',
+          item.exercise_id,
+        );
+        summary.mastered.push({ name: item.exercise_name, nextName: harder?.name ?? null });
+        await addMessage(db, {
+          kind: 'congrats',
+          rule: `mastered:${item.exercise_id}`,
+          title: `${item.exercise_name} : maîtrisé`,
+          body: harder ? `Tu peux passer à « ${harder.name} » dans ton programme.` : 'Tu as atteint le haut de la fourchette deux séances de suite.',
+          action: { label: 'Voir l’exercice', route: `/exercise/${harder?.id ?? item.exercise_id}` },
+        });
+      }
+
+      // ---- personal record (best single set)
+      const best = Math.max(...values);
+      const metric = item.unit;
+      const prev = await db.getFirstAsync<{ v: number | null }>('select max(value) as v from personal_records where exercise_id = ? and metric = ?', item.exercise_id, metric);
+      if (prev?.v == null || best > prev.v) {
+        await db.runAsync('insert into personal_records (id, exercise_id, metric, value, achieved_at) values (?, ?, ?, ?, ?)', uuid(), item.exercise_id, metric, best, t);
+        if (prev?.v != null) summary.prs.push({ name: item.exercise_name, value: best, unit: metric });
+      }
+    }
+
+    // ---- planned session, coach, XP
+    await db.runAsync(
+      "update planned_sessions set status = 'done' where id = (select planned_session_id from workout_sessions where id = ?)",
+      sessionId,
+    );
+    summary.unlocks = await evaluateAfterWorkout(db, sessionId);
+    const xp = 50 + 5 * data.sets.length + 20 * summary.prs.length + 30 * summary.mastered.length + 100 * summary.unlocks.length;
+    summary.xp = xp;
+    await db.runAsync("insert into xp_events (id, amount, reason, ref_id, created_at) values (?, ?, 'session', ?, ?)", uuid(), xp - 100 * summary.unlocks.length, sessionId, t);
+    await db.runAsync('update workout_sessions set xp_earned = ? where id = ?', xp, sessionId);
+    await db.runAsync(
+      `update profile set xp = (select coalesce(sum(amount), 0) from xp_events),
+         level = cast((sqrt((select coalesce(sum(amount), 0) from xp_events) / 100.0)) as integer) + 1, updated_at = ? where id = 1`,
+      t,
+    );
+    if (summary.prs.length) {
+      await addMessage(db, {
+        kind: 'congrats',
+        rule: `pr:${sessionId}`,
+        title: summary.prs.length > 1 ? `${summary.prs.length} nouveaux records` : 'Nouveau record',
+        body: summary.prs.map((r) => `${r.name} : ${r.value} ${r.unit === 'seconds' ? 's' : 'rép.'}`).join(' · '),
+      });
+    }
+  });
+  return summary;
+}
+
+export async function abandonWorkout(db: SQLiteDatabase, sessionId: string) {
+  await db.runAsync("update workout_sessions set status = 'abandoned', ended_at = ? where id = ? and status = 'in_progress'", nowIso(), sessionId);
+}
+
+export async function history(db: SQLiteDatabase, limit = 30) {
+  return db.getAllAsync<{ id: string; routine_name: string; started_at: string; ended_at: string | null; xp_earned: number; sets: number }>(
+    `select w.id, w.routine_name, w.started_at, w.ended_at, w.xp_earned, (select count(*) from set_logs where workout_session_id = w.id) as sets
+     from workout_sessions w where w.status = 'finished' order by w.started_at desc limit ?`,
+    limit,
+  );
+}
+
+export async function personalRecords(db: SQLiteDatabase) {
+  return db.getAllAsync<{ exercise_id: string; name: string; metric: string; value: number; achieved_at: string }>(
+    `select p.exercise_id, e.name, p.metric, max(p.value) as value, max(p.achieved_at) as achieved_at
+     from personal_records p join exercises e on e.id = p.exercise_id group by p.exercise_id, p.metric order by achieved_at desc`,
+  );
+}
+
+export async function weekStats(db: SQLiteDatabase) {
+  return db.getFirstAsync<{ sessions: number; sets: number }>(
+    `select count(distinct w.id) as sessions, count(s.id) as sets from workout_sessions w left join set_logs s on s.workout_session_id = w.id
+     where w.status = 'finished' and w.started_at >= ?`,
+    localDate(new Date(Date.now() - 6 * 86400000)),
+  );
+}

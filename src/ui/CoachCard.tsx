@@ -1,0 +1,51 @@
+import { router, type Href } from 'expo-router';
+import { Sparkles, Trophy, TriangleAlert, X } from 'lucide-react-native';
+import { View } from 'react-native';
+
+import { setMessageStatus } from '@/coach/engine';
+import { useDb } from '@/data/hooks';
+import type { CoachMessage } from '@/data/types';
+import { space, useTheme } from '@/theme/theme';
+import { Button, Card, IconButton, Row, Text } from './primitives';
+
+export function CoachCard({ message, onChange }: { message: CoachMessage; onChange?: () => void }) {
+  const db = useDb();
+  const { colors } = useTheme();
+  const action = message.action ? (JSON.parse(message.action) as { label: string; route: string }) : null;
+  const Icon = message.kind === 'warning' ? TriangleAlert : message.kind === 'unlock' || message.kind === 'congrats' ? Trophy : Sparkles;
+  const iconColor = message.kind === 'warning' ? colors.warning : message.kind === 'tip' || message.kind === 'checkin' ? colors.accent : colors.success;
+
+  return (
+    <Card tone={message.status === 'new' ? 'accent' : 'default'}>
+      <Row style={{ alignItems: 'flex-start' }}>
+        <Icon color={iconColor} size={22} />
+        <View style={{ flex: 1, gap: space[1] }}>
+          <Text variant="xs" color="textMuted">
+            Coach
+          </Text>
+          <Text weight="700">{message.title}</Text>
+          <Text color="textMuted">{message.body}</Text>
+        </View>
+        <IconButton
+          label="Masquer ce conseil"
+          icon={<X color={colors.textMuted} size={20} />}
+          onPress={async () => {
+            await setMessageStatus(db, message.id, 'dismissed');
+            onChange?.();
+          }}
+        />
+      </Row>
+      {action ? (
+        <Button
+          label={action.label}
+          size="sm"
+          variant="secondary"
+          onPress={async () => {
+            await setMessageStatus(db, message.id, 'read');
+            router.push(action.route as Href);
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}

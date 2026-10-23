@@ -1,0 +1,258 @@
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import * as Speech from 'expo-speech';
+import { Check, Info, Pause, Play, SkipForward } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Platform, View } from 'react-native';
+
+import { useDb, useLoad, useProfile } from '@/data/hooks';
+import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from '@/data/workouts';
+import { rememberSummary } from '@/data/summaryCache';
+import { radius, space, useTheme } from '@/theme/theme';
+import { Button, Card, IconButton, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
+
+type Slot = { item: PlanItem; itemIndex: number; setNo: number };
+
+const unitLabel = (u: 'reps' | 'seconds', n?: number) => (u === 'seconds' ? 's' : n === 1 ? 'rép.' : 'rép.');
+
+function confirm(title: string, body: string, ok: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
+  return new Promise((resolve) =>
+    Alert.alert(title, body, [
+      { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+      { text: ok, style: 'destructive', onPress: () => resolve(true) },
+    ]),
+  );
+}
+
+// Keeps the screen on during a session. The wake lock can be refused (web, battery saver):
+// the session still works, so failures are ignored.
+function useScreenOn() {
+  useEffect(() => {
+    const tag = 'workout';
+    let active = false;
+    activateKeepAwakeAsync(tag)
+      .then(() => {
+        active = true;
+      })
+      .catch(() => {});
+    return () => {
+      if (active) deactivateKeepAwake(tag).catch(() => {});
+    };
+  }, []);
+}
+
+export default function Workout() {
+  useScreenOn();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const db = useDb();
+  const { colors } = useTheme();
+  const { profile } = useProfile();
+  const { data, reload } = useLoad((d) => getWorkout(d, id), [id]);
+  // value and hold timer belong to one set: keyed so they reset when the set changes
+  const [edit, setEdit] = useState<{ key: string; value: number } | null>(null);
+  const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [holdState, setHoldState] = useState<{ key: string; start: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const audio = (profile?.audio_autoplay ?? 1) === 1;
+  const say = useCallback((t: string) => audio && Speech.speak(t, { language: 'fr-FR' }), [audio]);
+
+  const slots: Slot[] = useMemo(
+    () => (data?.plan ?? []).flatMap((item, itemIndex) => Array.from({ length: item.sets_max }, (_, s) => ({ item, itemIndex, setNo: s + 1 }))),
+    [data?.plan],
+  );
+  const logged = useMemo(() => new Set((data?.sets ?? []).map((s) => `${s.exercise_id}#${s.set_no}`)), [data?.sets]);
+  const current = slots.find((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`));
+  const doneCount = slots.length - slots.filter((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`)).length;
+
+  const currentKey = current ? `${current.item.exercise_id}#${current.setNo}` : 'done';
+  const value = edit?.key === currentKey ? edit.value : (current?.item.next_target ?? 0);
+  const setValue = (v: number) => setEdit({ key: currentKey, value: v });
+  const hold = holdState?.key === currentKey ? holdState : null;
+  const setHold = (h: { start: number } | null) => setHoldState(h ? { key: currentKey, ...h } : null);
+
+  // announce each new set once (speech is the external system this effect syncs with)
+  const announced = useRef('');
+  useEffect(() => {
+    if (current && !rest && announced.current !== currentKey) {
+      announced.current = currentKey;
+      say(`${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.item.next_target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`);
+    }
+  }, [currentKey, current, rest, say]);
+
+  // one ticking clock for rest and timed holds; the rest ends from the tick itself
+  const nextName = current?.item.exercise_name;
+  useEffect(() => {
+    if (!rest && !hold) return;
+    let countdownSaid = false;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (!rest) return;
+      const left = Math.ceil((rest.until - n) / 1000);
+      if (left <= 3 && left > 0 && !countdownSaid) {
+        countdownSaid = true;
+        say('Trois, deux, un');
+      }
+      if (left <= 0) {
+        setRest(null);
+        if (nextName) say(`C’est reparti. ${nextName}.`);
+      }
+    }, 250);
+    return () => clearInterval(t);
+  }, [rest, hold, nextName, say]);
+
+  const restLeft = rest ? Math.max(0, Math.ceil((rest.until - now) / 1000)) : 0;
+
+  const holdSecs = hold ? Math.floor((now - hold.start) / 1000) : 0;
+
+  async function validateSet() {
+    if (!current) return;
+    const v = hold ? holdSecs : value;
+    setHold(null);
+    await logSet(db, id, current.item, current.setNo, v);
+    const nextSlot = slots[slots.indexOf(current) + 1];
+    const restSecs = current.item.rest_seconds;
+    await reload();
+    if (nextSlot && restSecs > 0) {
+      setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
+      say(`Repos, ${restSecs} secondes.`);
+    }
+  }
+
+  async function finish() {
+    if (current && !(await confirm('Terminer la séance ?', `Il reste ${slots.length - doneCount} séries. Seules les séries validées seront enregistrées.`, 'Terminer'))) return;
+    setBusy(true);
+    try {
+      const summary = await finishWorkout(db, id);
+      rememberSummary(id, summary);
+      Speech.stop();
+      router.replace(`/summary/${id}`);
+    } catch (e) {
+      setBusy(false);
+      Alert.alert('Erreur', (e as Error).message);
+    }
+  }
+
+  async function abandon() {
+    if (!(await confirm('Abandonner la séance ?', 'Les séries déjà validées seront perdues pour la progression.', 'Abandonner'))) return;
+    await abandonWorkout(db, id);
+    Speech.stop();
+    router.back();
+  }
+
+  if (!data) return <Screen>{null}</Screen>;
+  if (data.session.status !== 'in_progress') {
+    return (
+      <Screen>
+        <Text>Cette séance est terminée.</Text>
+        <Button label="Voir le bilan" onPress={() => router.replace(`/summary/${id}`)} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen edges={['bottom']}>
+      <Stack.Screen options={{ title: data.session.routine_name, headerRight: () => <Button label="Abandonner" variant="ghost" size="sm" onPress={abandon} /> }} />
+      <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={`${doneCount} séries sur ${slots.length}`} />
+      <Text variant="sm" color="textMuted">
+        {doneCount}/{slots.length} séries
+      </Text>
+
+      {rest ? (
+        <Card style={{ alignItems: 'center', paddingVertical: space[6] }}>
+          <Text variant="sm" color="textMuted">
+            Repos
+          </Text>
+          <Ring value={restLeft / rest.total} size={180} stroke={10} label={`Repos, ${restLeft} secondes restantes`}>
+            <Text variant="timer">{restLeft}</Text>
+          </Ring>
+          {current ? <Text color="textMuted">Ensuite : {current.item.exercise_name}, série {current.setNo}</Text> : null}
+          <Row>
+            <Button label="+30 s" variant="secondary" onPress={() => setRest({ until: rest.until + 30000, total: rest.total + 30 })} />
+            <Button label="Passer" onPress={() => setRest(null)} icon={<SkipForward color={colors.onAccent} size={18} />} />
+          </Row>
+        </Card>
+      ) : current ? (
+        <Card style={{ gap: space[4], paddingVertical: space[5] }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View style={{ flex: 1 }}>
+              <Text variant="sm" color="textMuted">
+                Exercice {current.itemIndex + 1}/{data.plan.length} · Série {current.setNo}/{current.item.sets_max}
+              </Text>
+              <Text variant="xl">{current.item.exercise_name}</Text>
+            </View>
+            <IconButton label="Voir l’exercice" icon={<Info color={colors.accent} size={22} />} onPress={() => router.push(`/exercise/${current.item.exercise_id}`)} />
+          </Row>
+          <Text color="textMuted">
+            Objectif : {current.item.next_target} {unitLabel(current.item.unit)} · fourchette {current.item.target_min}–{current.item.target_max}
+            {current.item.eccentric ? ' · descente lente' : ''}
+          </Text>
+
+          {current.item.unit === 'seconds' ? (
+            <View style={{ alignItems: 'center', gap: space[3] }}>
+              {hold ? (
+                <>
+                  <Text variant="timer" color={holdSecs >= current.item.next_target ? 'success' : 'text'}>
+                    {holdSecs}
+                  </Text>
+                  <Text variant="sm" color="textMuted">
+                    secondes tenues
+                  </Text>
+                  <Button label="Stop" size="lg" onPress={validateSet} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
+                </>
+              ) : (
+                <>
+                  <Stepper label="Durée" value={value} onChange={setValue} step={5} unit="secondes" />
+                  <Row>
+                    <Button label="Chrono" variant="secondary" onPress={() => setHold({ start: Date.now() })} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
+                    <Button label="Valider" onPress={validateSet} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
+                  </Row>
+                </>
+              )}
+            </View>
+          ) : (
+            <>
+              <Stepper label="Répétitions" value={value} onChange={setValue} unit="répétitions" />
+              <Button label="Valider la série" size="lg" onPress={validateSet} icon={<Check color={colors.onAccent} size={20} />} />
+            </>
+          )}
+        </Card>
+      ) : (
+        <Card tone="accent" style={{ alignItems: 'center' }}>
+          <Text variant="xl">Toutes les séries sont faites</Text>
+          <Text color="textMuted">Termine pour enregistrer ta progression.</Text>
+        </Card>
+      )}
+
+      <Button label="Terminer la séance" variant={current ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
+
+      <View style={{ gap: space[2] }}>
+        {data.plan.map((it, i) => {
+          const n = data.sets.filter((s) => s.exercise_id === it.exercise_id).length;
+          const active = current?.itemIndex === i;
+          return (
+            <View
+              key={it.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space[3],
+                padding: space[3],
+                borderRadius: radius.md,
+                backgroundColor: active ? colors.accentSoft : colors.surface,
+              }}>
+              <Text weight={active ? '700' : '400'} style={{ flex: 1 }} numberOfLines={1}>
+                {it.exercise_name}
+              </Text>
+              <Text variant="sm" color={n >= it.sets_max ? 'success' : 'textMuted'}>
+                {n}/{it.sets_max} × {it.next_target} {unitLabel(it.unit)}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    </Screen>
+  );
+}
