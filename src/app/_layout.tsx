@@ -10,6 +10,7 @@ import { ProfileProvider } from '@/data/hooks';
 import { DATABASE_NAME, migrateDbIfNeeded } from '@/db/migrate';
 import { ThemeProvider, useTheme } from '@/theme/theme';
 import { tokens } from '@/theme/tokens';
+import { LanguageProvider, t } from '@/i18n';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -31,20 +32,20 @@ function Navigator() {
         }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="onboarding" options={{ headerShown: false, gestureEnabled: false }} />
-        <Stack.Screen name="workout/[id]" options={{ title: 'Séance', gestureEnabled: false }} />
-        <Stack.Screen name="summary/[id]" options={{ title: 'Bilan', headerBackVisible: false }} />
-        <Stack.Screen name="exercise/[id]" options={{ title: 'Exercice' }} />
+        <Stack.Screen name="workout/[id]" options={{ title: t('Séance', 'Workout'), gestureEnabled: false }} />
+        <Stack.Screen name="summary/[id]" options={{ title: t('Bilan', 'Summary'), headerBackVisible: false }} />
+        <Stack.Screen name="exercise/[id]" options={{ title: t('Exercice', 'Exercise') }} />
         <Stack.Screen name="coach" options={{ title: 'Coach' }} />
-        <Stack.Screen name="program/[id]" options={{ title: 'Programme' }} />
-        <Stack.Screen name="program/new" options={{ title: 'Nouveau programme' }} />
-        <Stack.Screen name="program/edit/[id]" options={{ title: 'Programme' }} />
-        <Stack.Screen name="program/choose" options={{ title: 'Choisir une routine', presentation: 'modal' }} />
-        <Stack.Screen name="routine/[id]" options={{ title: 'Routine' }} />
-        <Stack.Screen name="routine/pick" options={{ title: 'Ajouter des exercices', presentation: 'modal' }} />
-        <Stack.Screen name="routine/item/[id]" options={{ title: 'Réglages' }} />
-        <Stack.Screen name="trees" options={{ title: 'Arbres de progression' }} />
-        <Stack.Screen name="tree/[slug]" options={{ title: 'Arbre' }} />
-        <Stack.Screen name="dev/figures" options={{ title: 'Illustrations' }} />
+        <Stack.Screen name="program/[id]" options={{ title: t('Programme', 'Program') }} />
+        <Stack.Screen name="program/new" options={{ title: t('Nouveau programme', 'New program') }} />
+        <Stack.Screen name="program/edit/[id]" options={{ title: t('Programme', 'Program') }} />
+        <Stack.Screen name="program/choose" options={{ title: t('Choisir une routine', 'Choose a routine'), presentation: 'modal' }} />
+        <Stack.Screen name="routine/[id]" options={{ title: t('Routine', 'Routine') }} />
+        <Stack.Screen name="routine/pick" options={{ title: t('Ajouter des exercices', 'Add exercises'), presentation: 'modal' }} />
+        <Stack.Screen name="routine/item/[id]" options={{ title: t('Réglages', 'Settings') }} />
+        <Stack.Screen name="trees" options={{ title: t('Arbres de progression', 'Skill trees') }} />
+        <Stack.Screen name="tree/[slug]" options={{ title: t('Arbre', 'Tree') }} />
+        <Stack.Screen name="dev/figures" options={{ title: t('Illustrations', 'Illustrations') }} />
       </Stack>
     </>
   );
@@ -65,11 +66,13 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <Suspense fallback={<Boot />}>
         <SQLiteProvider databaseName={DATABASE_NAME} onInit={migrateDbIfNeeded} useSuspense>
-          <ThemeProvider>
-            <ProfileProvider>
-              <Navigator />
-            </ProfileProvider>
-          </ThemeProvider>
+          <LanguageProvider fallback={<Boot />}>
+            <ThemeProvider>
+              <ProfileProvider>
+                <Navigator />
+              </ProfileProvider>
+            </ThemeProvider>
+          </LanguageProvider>
         </SQLiteProvider>
       </Suspense>
     </SafeAreaProvider>

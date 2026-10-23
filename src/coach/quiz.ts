@@ -1,3 +1,5 @@
+import { t as tr } from '@/i18n';
+
 // Level check: real numbers (max reps, holds, added weight) and skill levels, turned into a tier per track.
 // A tier is the one the user is working towards, so placement lands on the first tier not yet achieved.
 
@@ -43,15 +45,19 @@ export const EMPTY_QUIZ: QuizAnswers = {
   flag: 0,
 };
 
-export const LEVELS = {
-  explosive: ['Non', 'Pompes explosives', 'Pompes claquées', 'Double clap', 'Superman'],
-  hang: ['Je tiens moins de 20 s suspendu', 'Je tiens suspendu', 'Je fais des négatives'],
-  handstand: ['Jamais', 'Pieds au mur', 'Poirier au mur 30 s', 'Libre 10 s', 'Libre 30 s et +'],
-  frontLever: ['Jamais', 'Groupé', 'Groupé avancé', 'Une jambe', 'Jambes écartées', 'Complet'],
-  planche: ['Jamais', 'Lean', 'Groupée', 'Groupée avancée', 'Jambes écartées', 'Complète'],
-  backLever: ['Jamais', 'Skin the cat', 'Groupé', 'Groupé avancé', 'Jambes écartées', 'Complet'],
-  flag: ['Jamais', 'Vertical', 'Groupé', 'Jambes écartées', 'Complet'],
-} as const;
+// Answer labels for the level questions, in the current language (the index is what gets stored).
+export const levels = () => {
+  const never = tr('Jamais', 'Never');
+  return {
+    explosive: [tr('Non', 'No'), tr('Pompes explosives', 'Explosive push-ups'), tr('Pompes claquées', 'Clap push-ups'), 'Double clap', 'Superman'],
+    hang: [tr('Je tiens moins de 20 s suspendu', 'I hang for less than 20 s'), tr('Je tiens suspendu', 'I can hang'), tr('Je fais des négatives', 'I do negatives')],
+    handstand: [never, tr('Pieds au mur', 'Feet on the wall'), tr('Poirier au mur 30 s', 'Wall handstand 30 s'), tr('Libre 10 s', 'Freestanding 10 s'), tr('Libre 30 s et +', 'Freestanding 30 s+')],
+    frontLever: [never, tr('Groupé', 'Tuck'), tr('Groupé avancé', 'Advanced tuck'), tr('Une jambe', 'One leg'), tr('Jambes écartées', 'Straddle'), tr('Complet', 'Full')],
+    planche: [never, 'Lean', tr('Groupée', 'Tuck'), tr('Groupée avancée', 'Advanced tuck'), tr('Jambes écartées', 'Straddle'), tr('Complète', 'Full')],
+    backLever: [never, 'Skin the cat', tr('Groupé', 'Tuck'), tr('Groupé avancé', 'Advanced tuck'), tr('Jambes écartées', 'Straddle'), tr('Complet', 'Full')],
+    flag: [never, tr('Vertical', 'Vertical'), tr('Groupé', 'Tuck'), tr('Jambes écartées', 'Straddle'), tr('Complet', 'Full')],
+  };
+};
 
 // tier = index of the first threshold the value does not reach (+1)
 const step = (value: number, thresholds: number[]) => thresholds.filter((t) => value >= t).length + 1;

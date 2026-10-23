@@ -4,31 +4,35 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { availableAt } from './programs';
 import type { Exercise } from './types';
+import { t as tr } from '@/i18n';
 
-export type SkillTree = { slug: string; name: string; goal: string; nodes: string[] };
+export type SkillTree = { slug: string; readonly name: string; goal: string; nodes: string[] };
 
-const t = (slug: string, name: string, nodes: string[], goal = nodes[nodes.length - 1]): SkillTree => ({
+// name: [français, English], read in the current language
+const t = (slug: string, names: [string, string], nodes: string[], goal = nodes[nodes.length - 1]): SkillTree => ({
   slug,
-  name,
+  get name() {
+    return tr(...names);
+  },
   goal: `ex.${goal}`,
   nodes: nodes.map((n) => `ex.${n}`),
 });
 
 export const SKILL_TREES: SkillTree[] = [
-  t('front-lever', 'Front lever', ['dead-hang', 'scapular-pull', 'tuck-front-lever', 'tuck-front-lever-row', 'adv-tuck-front-lever', 'front-lever-raise', 'one-leg-front-lever', 'straddle-front-lever', 'full-front-lever', 'front-lever-pull-up'], 'full-front-lever'),
-  t('planche', 'Planche', ['push-up', 'decline-push-up', 'planche-lean', 'pseudo-planche-push-up', 'frog-stand', 'tuck-planche', 'tuck-planche-push-up', 'adv-tuck-planche', 'straddle-planche', 'full-planche', 'planche-push-up', 'maltese'], 'full-planche'),
-  t('back-lever', 'Back lever', ['shoulder-stretch-wall', 'german-hang', 'skin-the-cat', 'tuck-back-lever', 'adv-tuck-back-lever', 'straddle-back-lever', 'full-back-lever', 'hefesto'], 'full-back-lever'),
-  t('human-flag', 'Drapeau humain', ['plank', 'side-plank', 'vertical-flag', 'tuck-flag', 'straddle-flag', 'human-flag']),
-  t('muscle-up', 'Muscle-up', ['pull-up', 'dip', 'chest-to-bar', 'explosive-pull-up', 'straight-bar-dip', 'high-pull-up', 'jumping-muscle-up', 'negative-muscle-up', 'muscle-up', 'ring-muscle-up'], 'muscle-up'),
-  t('handstand', 'Équilibre sur les mains', ['pike-push-up', 'frog-stand', 'wall-plank-hold', 'crow-pose', 'wall-handstand', 'handstand', 'handstand-walk', 'press-to-handstand', 'one-arm-handstand'], 'handstand'),
-  t('hspu', 'Pompe en équilibre', ['pike-push-up', 'elevated-pike-push-up', 'wall-hspu', 'deficit-hspu', 'handstand', 'freestanding-hspu']),
-  t('one-arm-pull-up', 'Traction à un bras', ['pull-up', 'wide-pull-up', 'typewriter-pull-up', 'archer-pull-up', 'one-arm-negative', 'one-arm-pull-up']),
-  t('one-arm-push-up', 'Pompe à un bras', ['push-up', 'wide-push-up', 'diamond-push-up', 'typewriter-push-up', 'archer-push-up', 'one-arm-push-up']),
-  t('iron-cross', 'Croix de fer', ['bench-dip', 'dip', 'ring-dip', 'bulgarian-dip', 'iron-cross']),
-  t('manna', 'V-sit et manna', ['hollow-hold', 'hanging-leg-raise', 'tuck-l-sit', 'one-leg-l-sit', 'l-sit', 'pike-compression', 'v-sit', 'manna']),
-  t('dragon-flag', 'Dragon flag', ['plank', 'hollow-hold', 'tuck-dragon-flag', 'dragon-flag']),
-  t('pistol', 'Pistol squat', ['squat', 'lunge', 'cossack-squat', 'split-squat', 'bulgarian-split-squat', 'assisted-pistol', 'shrimp-squat', 'box-pistol', 'pistol-squat', 'advanced-shrimp', 'dragon-pistol'], 'pistol-squat'),
-  t('explosive', 'Pompes explosives', ['push-up', 'explosive-push-up', 'clap-push-up', 'double-clap-push-up', 'superman-push-up']),
+  t('front-lever', ['Front lever', 'Front lever'], ['dead-hang', 'scapular-pull', 'tuck-front-lever', 'tuck-front-lever-row', 'adv-tuck-front-lever', 'front-lever-raise', 'one-leg-front-lever', 'straddle-front-lever', 'full-front-lever', 'front-lever-pull-up'], 'full-front-lever'),
+  t('planche', ['Planche', 'Planche'], ['push-up', 'decline-push-up', 'planche-lean', 'pseudo-planche-push-up', 'frog-stand', 'tuck-planche', 'tuck-planche-push-up', 'adv-tuck-planche', 'straddle-planche', 'full-planche', 'planche-push-up', 'maltese'], 'full-planche'),
+  t('back-lever', ['Back lever', 'Back lever'], ['shoulder-stretch-wall', 'german-hang', 'skin-the-cat', 'tuck-back-lever', 'adv-tuck-back-lever', 'straddle-back-lever', 'full-back-lever', 'hefesto'], 'full-back-lever'),
+  t('human-flag', ['Drapeau humain', 'Human flag'], ['plank', 'side-plank', 'vertical-flag', 'tuck-flag', 'straddle-flag', 'human-flag']),
+  t('muscle-up', ['Muscle-up', 'Muscle-up'], ['pull-up', 'dip', 'chest-to-bar', 'explosive-pull-up', 'straight-bar-dip', 'high-pull-up', 'jumping-muscle-up', 'negative-muscle-up', 'muscle-up', 'ring-muscle-up'], 'muscle-up'),
+  t('handstand', ['Équilibre sur les mains', 'Handstand'], ['pike-push-up', 'frog-stand', 'wall-plank-hold', 'crow-pose', 'wall-handstand', 'handstand', 'handstand-walk', 'press-to-handstand', 'one-arm-handstand'], 'handstand'),
+  t('hspu', ['Pompe en équilibre', 'Handstand push-up'], ['pike-push-up', 'elevated-pike-push-up', 'wall-hspu', 'deficit-hspu', 'handstand', 'freestanding-hspu']),
+  t('one-arm-pull-up', ['Traction à un bras', 'One-arm pull-up'], ['pull-up', 'wide-pull-up', 'typewriter-pull-up', 'archer-pull-up', 'one-arm-negative', 'one-arm-pull-up']),
+  t('one-arm-push-up', ['Pompe à un bras', 'One-arm push-up'], ['push-up', 'wide-push-up', 'diamond-push-up', 'typewriter-push-up', 'archer-push-up', 'one-arm-push-up']),
+  t('iron-cross', ['Croix de fer', 'Iron cross'], ['bench-dip', 'dip', 'ring-dip', 'bulgarian-dip', 'iron-cross']),
+  t('manna', ['V-sit et manna', 'V-sit and manna'], ['hollow-hold', 'hanging-leg-raise', 'tuck-l-sit', 'one-leg-l-sit', 'l-sit', 'pike-compression', 'v-sit', 'manna']),
+  t('dragon-flag', ['Dragon flag', 'Dragon flag'], ['plank', 'hollow-hold', 'tuck-dragon-flag', 'dragon-flag']),
+  t('pistol', ['Pistol squat', 'Pistol squat'], ['squat', 'lunge', 'cossack-squat', 'split-squat', 'bulgarian-split-squat', 'assisted-pistol', 'shrimp-squat', 'box-pistol', 'pistol-squat', 'advanced-shrimp', 'dragon-pistol'], 'pistol-squat'),
+  t('explosive', ['Pompes explosives', 'Explosive push-ups'], ['push-up', 'explosive-push-up', 'clap-push-up', 'double-clap-push-up', 'superman-push-up']),
 ];
 
 export type NodeStatus = 'mastered' | 'working' | 'open' | 'locked';

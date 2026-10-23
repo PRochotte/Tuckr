@@ -8,6 +8,7 @@ import type { CoachMessage } from '@/data/types';
 import { space, useTheme } from '@/theme/theme';
 import { HarderOffer } from './HarderOffer';
 import { Button, Card, IconButton, Row, Text } from './primitives';
+import { t } from '@/i18n';
 
 export function CoachCard({ message, onChange }: { message: CoachMessage; onChange?: () => void }) {
   const db = useDb();
@@ -22,13 +23,13 @@ export function CoachCard({ message, onChange }: { message: CoachMessage; onChan
         <Icon color={iconColor} size={22} />
         <View style={{ flex: 1, gap: space[1] }}>
           <Text variant="xs" color="textMuted">
-            Coach
+            {t('Coach', 'Coach')}
           </Text>
           <Text weight="700">{message.title}</Text>
           <Text color="textMuted">{message.body}</Text>
         </View>
         <IconButton
-          label="Masquer ce conseil"
+          label={t('Masquer ce conseil', 'Hide this tip')}
           icon={<X color={colors.textMuted} size={20} />}
           onPress={async () => {
             await setMessageStatus(db, message.id, 'dismissed');
@@ -38,7 +39,7 @@ export function CoachCard({ message, onChange }: { message: CoachMessage; onChan
       </Row>
       {/* once answered (accepted or declined) the message stays as a plain note */}
       {action?.offer && message.status === 'new' ? (
-        <HarderOffer bare exerciseId={action.offer} name={message.title.replace(/ : maîtrisé$/, '')} />
+        <HarderOffer bare exerciseId={action.offer} name={message.title.replace(/ ?: (maîtrisé|mastered)$/, '')} />
       ) : action ? (
         <Button
           label={action.label}

@@ -8,17 +8,18 @@ import { getTree, type NodeStatus, type TreeNode } from '@/data/trees';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Card, ProgressBar, Row, Screen, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 const NODE_H = 132;
 const ROW_GAP = 34;
 const GAP = 8;
 
-const STATUS_LABEL: Record<NodeStatus, string> = {
-  mastered: 'Maîtrisé',
-  working: 'En cours',
-  open: 'Accessible',
-  locked: 'À débloquer',
-};
+const statusLabel = (): Record<NodeStatus, string> => ({
+  mastered: t('Maîtrisé', 'Mastered'),
+  working: t('En cours', 'In progress'),
+  open: t('Accessible', 'Open'),
+  locked: t('À débloquer', 'Locked'),
+});
 
 // Rows by step; inside a row, nodes sit under the average position of their parents (fewer crossings).
 function layout(nodes: TreeNode[], width: number) {
@@ -53,7 +54,8 @@ export default function TreeScreen() {
   const { colors } = useTheme();
   const { data, error } = useLoad((d) => getTree(d, slug), [slug]);
   const [width, setWidth] = useState(0);
-  if (error || data === null) return <Screen>{error ? <Text color="danger">Arbre introuvable.</Text> : null}</Screen>;
+  const STATUS_LABEL = statusLabel();
+  if (error || data === null) return <Screen>{error ? <Text color="danger">{t('Arbre introuvable.', 'Tree not found.')}</Text> : null}</Screen>;
   if (!data) return <Screen>{null}</Screen>;
 
   const { tree, nodes, edges } = data;
@@ -71,11 +73,11 @@ export default function TreeScreen() {
           <View style={{ flex: 1, gap: space[1] }}>
             <Text variant="lg">{tree.name}</Text>
             <Text variant="sm" color="textMuted">
-              Objectif : {goal?.name ?? tree.name} · {nodes.length} étapes
+              {t('Objectif', 'Goal')} : {goal?.name ?? tree.name} · {nodes.length} {t('étapes', 'steps')}
             </Text>
-            <ProgressBar value={nodes.length ? mastered / nodes.length : 0} label={`${mastered} sur ${nodes.length} étapes maîtrisées`} />
+            <ProgressBar value={nodes.length ? mastered / nodes.length : 0} label={t(`${mastered} sur ${nodes.length} étapes maîtrisées`, `${mastered} of ${nodes.length} steps mastered`)} />
             <Text variant="xs" color="textMuted">
-              {mastered} sur {nodes.length} maîtrisées
+              {t(`${mastered} sur ${nodes.length} maîtrisées`, `${mastered} of ${nodes.length} mastered`)}
             </Text>
           </View>
         </Row>
@@ -92,7 +94,10 @@ export default function TreeScreen() {
         ))}
       </Row>
       <Text variant="sm" color="textMuted">
-        Du plus facile (en haut) au plus dur. Une étape devient accessible quand tu maîtrises celle qui la précède. Touche une étape pour voir l’exercice.
+        {t(
+          'Du plus facile (en haut) au plus dur. Une étape devient accessible quand tu maîtrises celle qui la précède. Touche une étape pour voir l’exercice.',
+          'From easiest (top) to hardest. A step opens once you master the one before it. Tap a step to see the exercise.',
+        )}
       </Text>
 
       <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ height: width ? height : 0 }}>
@@ -123,12 +128,12 @@ export default function TreeScreen() {
             </Svg>
             {nodes.map((n) => {
               const p = pos.get(n.id)!;
-              const unit = n.default_unit === 'seconds' ? 's' : 'rép.';
+              const unit = n.default_unit === 'seconds' ? 's' : t('rép.', 'reps');
               return (
                 <Pressable
                   key={n.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`Étape ${n.step + 1} : ${n.name}, ${STATUS_LABEL[n.status]}${n.doable ? '' : ', matériel manquant'}`}
+                  accessibilityLabel={`${t('Étape', 'Step')} ${n.step + 1} : ${n.name}, ${STATUS_LABEL[n.status]}${n.doable ? '' : t(', matériel manquant', ', missing equipment')}`}
                   onPress={() => router.push(`/exercise/${n.id}`)}
                   style={({ pressed }) => ({
                     position: 'absolute',
@@ -152,7 +157,7 @@ export default function TreeScreen() {
                     </Text>
                     <Text variant="xs" color={n.status === 'mastered' ? 'success' : n.status === 'working' ? 'accentStrong' : 'textMuted'} center numberOfLines={1}>
                       {n.status === 'working' && n.record != null ? `Record ${n.record} ${unit}` : STATUS_LABEL[n.status]}
-                      {n.doable ? '' : ' · matériel'}
+                      {n.doable ? '' : t(' · matériel', ' · equipment')}
                     </Text>
                   </View>
                 </Pressable>

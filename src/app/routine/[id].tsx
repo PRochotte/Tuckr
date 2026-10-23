@@ -9,12 +9,13 @@ import { deleteItem, deleteRoutine, duplicateRoutine, itemSummary, moveItem, ren
 import { startWorkout } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
 import { Button, Card, EmptyState, Field, IconButton, qualityColor, Row, Screen, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
   return new Promise((resolve) =>
     Alert.alert(title, body, [
-      { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+      { text: t('Annuler', 'Cancel'), style: 'cancel', onPress: () => resolve(false) },
       { text: ok, style: 'destructive', onPress: () => resolve(true) },
     ]),
   );
@@ -50,15 +51,23 @@ export default function RoutineEditor() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: shownName || 'Routine' }} />
-      <Field label="Nom de la routine" value={shownName} onChangeText={setName} error={shownName.trim() ? undefined : 'Le nom ne peut pas être vide'} />
-      {name != null && name !== r.name ? <Button label="Enregistrer le nom" size="sm" variant="secondary" onPress={saveName} /> : null}
+      <Field
+        label={t('Nom de la routine', 'Routine name')}
+        value={shownName}
+        onChangeText={setName}
+        error={shownName.trim() ? undefined : t('Le nom ne peut pas être vide', 'The name cannot be empty')}
+      />
+      {name != null && name !== r.name ? <Button label={t('Enregistrer le nom', 'Save the name')} size="sm" variant="secondary" onPress={saveName} /> : null}
       <Text variant="sm" color="textMuted">
-        {items.length} exercice{items.length > 1 ? 's' : ''}
-        {r.est_minutes ? ` · environ ${r.est_minutes} min` : ''}
+        {items.length} {t('exercice', 'exercise')}{items.length > 1 ? 's' : ''}
+        {r.est_minutes ? t(` · environ ${r.est_minutes} min`, ` · about ${r.est_minutes} min`) : ''}
       </Text>
 
       {!items.length ? (
-        <EmptyState title="Routine vide" body="Ajoute des exercices, puis règle les séries, répétitions et repos de chacun." />
+        <EmptyState
+          title={t('Routine vide', 'Empty routine')}
+          body={t('Ajoute des exercices, puis règle les séries, répétitions et repos de chacun.', 'Add exercises, then set the sets, reps and rest of each.')}
+        />
       ) : null}
 
       {items.map((it, i) => {
@@ -72,7 +81,7 @@ export default function RoutineEditor() {
               {/* only the text opens the settings: the move/delete buttons stay siblings, never nested */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${it.exercise_name}, ${itemSummary(it)}. Modifier les réglages`}
+                accessibilityLabel={`${it.exercise_name}, ${itemSummary(it)}. ${t('Modifier les réglages', 'Edit the settings')}`}
                 onPress={() => router.push(`/routine/item/${it.id}`)}
                 style={({ pressed }) => ({ flex: 1, gap: 2, opacity: pressed ? 0.7 : 1 })}>
                 {inSuperset ? (
@@ -92,12 +101,12 @@ export default function RoutineEditor() {
                   </Text>
                 ) : null}
                 <Text variant="xs" color="accent" weight="600">
-                  Régler
+                  {t('Régler', 'Settings')}
                 </Text>
               </Pressable>
               <View>
                 <IconButton
-                  label="Monter"
+                  label={t('Monter', 'Move up')}
                   icon={<ChevronUp color={i === 0 ? colors.border : colors.textMuted} size={20} />}
                   onPress={async () => {
                     if (i === 0) return;
@@ -106,7 +115,7 @@ export default function RoutineEditor() {
                   }}
                 />
                 <IconButton
-                  label="Descendre"
+                  label={t('Descendre', 'Move down')}
                   icon={<ChevronDown color={i === items.length - 1 ? colors.border : colors.textMuted} size={20} />}
                   onPress={async () => {
                     if (i === items.length - 1) return;
@@ -116,10 +125,10 @@ export default function RoutineEditor() {
                 />
               </View>
               <IconButton
-                label={`Retirer ${it.exercise_name}`}
+                label={`${t('Retirer', 'Remove')} ${it.exercise_name}`}
                 icon={<Trash2 color={colors.textMuted} size={18} />}
                 onPress={async () => {
-                  if (!(await confirm('Retirer l’exercice ?', it.exercise_name, 'Retirer'))) return;
+                  if (!(await confirm(t('Retirer l’exercice ?', 'Remove the exercise?'), it.exercise_name, t('Retirer', 'Remove')))) return;
                   await deleteItem(db, it.id);
                   reload();
                 }}
@@ -129,10 +138,10 @@ export default function RoutineEditor() {
         );
       })}
 
-      <Button label="Ajouter un exercice" icon={<Plus color={colors.onAccent} size={18} />} onPress={() => router.push(`/routine/pick?routine=${id}`)} />
+      <Button label={t('Ajouter un exercice', 'Add an exercise')} icon={<Plus color={colors.onAccent} size={18} />} onPress={() => router.push(`/routine/pick?routine=${id}`)} />
       {items.length ? (
         <Button
-          label="Faire cette routine maintenant"
+          label={t('Faire cette routine maintenant', 'Do this routine now')}
           variant="secondary"
           icon={<Play color={colors.text} size={18} />}
           onPress={async () => router.push(`/workout/${await startWorkout(db, { routineId: id })}`)}
@@ -141,22 +150,22 @@ export default function RoutineEditor() {
 
       <Row style={{ marginTop: space[4] }}>
         <Button
-          label="Dupliquer"
+          label={t('Dupliquer', 'Duplicate')}
           variant="ghost"
           size="sm"
           icon={<Copy color={colors.accent} size={16} />}
           onPress={async () => router.replace(`/routine/${await duplicateRoutine(db, id)}`)}
         />
         <Button
-          label="Supprimer la routine"
+          label={t('Supprimer la routine', 'Delete the routine')}
           variant="ghost"
           size="sm"
           icon={<Trash2 color={colors.accent} size={16} />}
           onPress={async () => {
-            if (!(await confirm('Supprimer la routine ?', 'Ton historique de séances est conservé.', 'Supprimer'))) return;
+            if (!(await confirm(t('Supprimer la routine ?', 'Delete the routine?'), t('Ton historique de séances est conservé.', 'Your workout history is kept.'), t('Supprimer', 'Delete')))) return;
             try {
               const res = await deleteRoutine(db, id);
-              if (res === 'archived') notify('Routine archivée : elle a déjà des séances planifiées dans ton historique.');
+              if (res === 'archived') notify(t('Routine archivée : elle a déjà des séances planifiées dans ton historique.', 'Routine archived: it already has planned sessions in your history.'));
               router.back();
             } catch (e) {
               notify((e as Error).message);

@@ -6,12 +6,15 @@ import { View } from 'react-native';
 import { useDb, useLoad } from '@/data/hooks';
 import { listJourneys } from '@/data/programs';
 import { listRoutines, newRoutine } from '@/data/routines';
-import { WEEKDAY_SHORT } from '@/data/util';
+import { weekdayShort } from '@/data/util';
 import { radius, space, useTheme } from '@/theme/theme';
 import { Button, Card, EmptyState, ProgressBar, programColor, Row, Screen, Segmented, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
-const STATUS: Record<string, string> = { active: 'Actif', paused: 'En pause', draft: 'Brouillon', done: 'Terminé', archived: 'Archivé' };
-const SOURCE: Record<string, string> = { generated: 'Généré par le coach', custom: 'Personnalisé', imported: 'Importé', builtin: 'Modèle' };
+const STATUS = (s: string) =>
+  ({ active: t('Actif', 'Active'), paused: t('En pause', 'Paused'), draft: t('Brouillon', 'Draft'), done: t('Terminé', 'Finished'), archived: t('Archivé', 'Archived') })[s] ?? s;
+const SOURCE = (s: string) =>
+  ({ generated: t('Généré par le coach', 'Built by the coach'), custom: t('Personnalisé', 'Custom'), imported: t('Importé', 'Imported'), builtin: t('Modèle', 'Template') })[s] ?? '';
 
 export default function Plans() {
   const db = useDb();
@@ -26,13 +29,13 @@ export default function Plans() {
     <Screen>
       <Row style={{ justifyContent: 'space-between' }}>
         <Text variant="2xl" header>
-          Plans
+          {t('Plans', 'Plans')}
         </Text>
         {tab === 'programs' ? (
-          <Button label="Programme" size="sm" onPress={() => router.push('/program/new')} icon={<Plus color={colors.onAccent} size={18} />} />
+          <Button label={t('Programme', 'Program')} size="sm" onPress={() => router.push('/program/new')} icon={<Plus color={colors.onAccent} size={18} />} />
         ) : (
           <Button
-            label="Routine"
+            label={t('Routine', 'Routine')}
             size="sm"
             onPress={async () => router.push(`/routine/${await newRoutine(db)}`)}
             icon={<Plus color={colors.onAccent} size={18} />}
@@ -40,11 +43,11 @@ export default function Plans() {
         )}
       </Row>
       <Segmented
-        label="Afficher"
+        label={t('Afficher', 'Show')}
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'programs', label: `Programmes${programs ? ` (${programs.length})` : ''}` },
+          { value: 'programs', label: `${t('Programmes', 'Programs')}${programs ? ` (${programs.length})` : ''}` },
           { value: 'routines', label: `Routines${routines ? ` (${routines.length})` : ''}` },
         ]}
       />
@@ -53,25 +56,25 @@ export default function Plans() {
         <>
           {programs && programs.length === 0 ? (
             <EmptyState
-              title="Aucun programme"
-              body="Crée un programme Push, Pull, Jambes… et choisis ses jours. Tu peux en avoir plusieurs actifs en même temps."
-              action={<Button label="Créer un programme" onPress={() => router.push('/program/new')} />}
+              title={t('Aucun programme', 'No program')}
+              body={t('Crée un programme Push, Pull, Jambes… et choisis ses jours. Tu peux en avoir plusieurs actifs en même temps.', 'Create a Push, Pull, Legs… program and pick its days. Several can be active at the same time.')}
+              action={<Button label={t('Créer un programme', 'Create a program')} onPress={() => router.push('/program/new')} />}
             />
           ) : null}
           {active.length ? (
             <Text variant="sm" color="textMuted">
-              {active.length} actif{active.length > 1 ? 's' : ''} : leurs séances s’additionnent dans ta semaine.
+              {t(`${active.length} actif${active.length > 1 ? 's' : ''} : leurs séances s’additionnent dans ta semaine.`, `${active.length} active: their sessions add up in your week.`)}
             </Text>
           ) : null}
           {[...active, ...others].map((j) => {
             const days: number[] = j.weekdays ? JSON.parse(j.weekdays) : [];
             return (
-              <Card key={j.id} onPress={() => router.push(`/program/${j.id}`)} accessibilityLabel={`${j.name}, ${STATUS[j.status]}`}>
+              <Card key={j.id} onPress={() => router.push(`/program/${j.id}`)} accessibilityLabel={`${j.name}, ${STATUS(j.status)}`}>
                 <Row style={{ alignItems: 'stretch' }}>
                   <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: programColor(j.color, scheme), opacity: j.status === 'active' ? 1 : 0.4 }} />
                   <View style={{ flex: 1, gap: space[1] }}>
                     <Text variant="xs" color={j.status === 'active' ? 'accentStrong' : 'textMuted'}>
-                      {STATUS[j.status]} · {SOURCE[j.source] ?? ''}
+                      {STATUS(j.status)} · {SOURCE(j.source)}
                     </Text>
                     <Text variant="lg" numberOfLines={2}>
                       {j.name}
@@ -80,7 +83,7 @@ export default function Plans() {
                       {[1, 2, 3, 4, 5, 6, 7].map((d) => (
                         <View
                           key={d}
-                          accessibilityLabel={days.includes(d) ? `${WEEKDAY_SHORT[d - 1]} entraînement` : undefined}
+                          accessibilityLabel={days.includes(d) ? `${weekdayShort()[d - 1]} ${t('entraînement', 'training')}` : undefined}
                           style={{
                             width: 26,
                             height: 26,
@@ -90,15 +93,15 @@ export default function Plans() {
                             backgroundColor: days.includes(d) ? colors.accentSoft : colors.surface2,
                           }}>
                           <Text variant="xs" color={days.includes(d) ? 'accentStrong' : 'textMuted'}>
-                            {WEEKDAY_SHORT[d - 1]}
+                            {weekdayShort()[d - 1]}
                           </Text>
                         </View>
                       ))}
                     </Row>
-                    {j.duration_weeks && j.planned ? <ProgressBar value={j.done / j.planned} label={`${j.done} séances faites sur ${j.planned}`} /> : null}
+                    {j.duration_weeks && j.planned ? <ProgressBar value={j.done / j.planned} label={t(`${j.done} séances faites sur ${j.planned}`, `${j.done} of ${j.planned} sessions done`)} /> : null}
                     <Text variant="xs" color="textMuted">
-                      {j.routines} routine{j.routines > 1 ? 's' : ''} · {j.duration_weeks ? `${j.duration_weeks} semaines` : 'sans fin'}
-                      {j.duration_weeks && j.planned ? ` · ${j.done}/${j.planned} séances` : ` · ${j.done} séance${j.done > 1 ? 's' : ''} faite${j.done > 1 ? 's' : ''}`}
+                      {j.routines} routine{j.routines > 1 ? 's' : ''} · {j.duration_weeks ? t(`${j.duration_weeks} semaines`, `${j.duration_weeks} weeks`) : t('sans fin', 'open-ended')}
+                      {j.duration_weeks && j.planned ? ` · ${j.done}/${j.planned} ${t('séances', 'sessions')}` : t(` · ${j.done} séance${j.done > 1 ? 's' : ''} faite${j.done > 1 ? 's' : ''}`, ` · ${j.done} session${j.done > 1 ? 's' : ''} done`)}
                     </Text>
                   </View>
                   <ChevronRight color={colors.textMuted} size={20} />
@@ -110,7 +113,10 @@ export default function Plans() {
       ) : (
         <>
           {routines && routines.length === 0 ? (
-            <EmptyState title="Aucune routine" body="Une routine est une séance type : une liste d’exercices avec leurs séries, répétitions et repos." />
+            <EmptyState
+              title={t('Aucune routine', 'No routine')}
+              body={t('Une routine est une séance type : une liste d’exercices avec leurs séries, répétitions et repos.', 'A routine is a session template: a list of exercises with their sets, reps and rest.')}
+            />
           ) : null}
           {(routines ?? []).map((r) => (
             <Card key={r.id} onPress={() => router.push(`/routine/${r.id}`)} accessibilityLabel={r.name}>
@@ -120,9 +126,9 @@ export default function Plans() {
                     {r.name}
                   </Text>
                   <Text variant="sm" color="textMuted">
-                    {r.items} exercice{r.items > 1 ? 's' : ''}
+                    {r.items} {t('exercice', 'exercise')}{r.items > 1 ? 's' : ''}
                     {r.est_minutes ? ` · ~${r.est_minutes} min` : ''}
-                    {r.programs ? ` · dans ${r.programs} programme${r.programs > 1 ? 's' : ''}` : ''}
+                    {r.programs ? t(` · dans ${r.programs} programme${r.programs > 1 ? 's' : ''}`, ` · in ${r.programs} program${r.programs > 1 ? 's' : ''}`) : ''}
                   </Text>
                 </View>
                 <ChevronRight color={colors.textMuted} size={20} />

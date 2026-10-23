@@ -10,16 +10,17 @@ import { history, personalRecords } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
 import { CalendarHeatmap, ChartCard, ColumnChart, compact, DataTable, LineChart, StatTile } from '@/ui/charts';
 import { Card, Chip, EmptyState, ProgressBar, Row, Screen, SectionTitle, Segmented, Text } from '@/ui/primitives';
+import { locale, t } from '@/i18n';
 
-const PERIODS = [
-  { weeks: 4, label: '4 sem.' },
-  { weeks: 12, label: '12 sem.' },
-  { weeks: 26, label: '6 mois' },
-  { weeks: 52, label: '1 an' },
+const periods = () => [
+  { weeks: 4, label: t('4 sem.', '4 wk') },
+  { weeks: 12, label: t('12 sem.', '12 wk') },
+  { weeks: 26, label: t('6 mois', '6 mo') },
+  { weeks: 52, label: t('1 an', '1 yr') },
 ];
 
 const short = (date: string) => `${Number(date.slice(8))}/${Number(date.slice(5, 7))}`;
-const weekTitle = (monday: string) => `Semaine du ${formatDay(monday).replace(/^\S+ /, '')}`;
+const weekTitle = (monday: string) => t(`Semaine du ${formatDay(monday).replace(/^\S+ /, '')}`, `Week of ${formatDay(monday).replace(/^\S+ /, '')}`);
 
 export default function Progress() {
   const { colors } = useTheme();
@@ -48,66 +49,69 @@ export default function Progress() {
   const lvl = levelForXp(data?.xp ?? 0);
   const hasLoad = (series ?? []).some((p) => (p.bestLoad ?? 0) > 0);
   const showLoad = hasLoad && metric === 'load';
-  const unit = showLoad ? 'kg' : chosenEx?.default_unit === 'seconds' ? 's' : 'rép.';
+  const unit = showLoad ? 'kg' : chosenEx?.default_unit === 'seconds' ? 's' : t('rép.', 'reps');
   const hasData = (data?.totals.sessions ?? 0) > 0;
   const heatWeeks = periodWeeks(Math.min(weeks, 26));
 
   return (
     <Screen>
       <Text variant="2xl" header>
-        Progrès
+        {t('Progrès', 'Progress')}
       </Text>
       <Row wrap>
-        {PERIODS.map((p) => (
+        {periods().map((p) => (
           <Chip key={p.weeks} label={p.label} selected={weeks === p.weeks} onPress={() => setWeeks(p.weeks)} />
         ))}
       </Row>
 
       <Row wrap gap={2}>
-        <StatTile label="Séances" value={String(data?.totals.sessions ?? 0)} />
-        <StatTile label="Séries" value={compact(data?.totals.sets ?? 0)} />
-        <StatTile label="Temps d’entraînement" value={`${Math.floor((data?.totals.minutes ?? 0) / 60)} h ${String((data?.totals.minutes ?? 0) % 60).padStart(2, '0')}`} />
-        <StatTile label="Records battus" value={String(data?.totals.prs ?? 0)} />
+        <StatTile label={t('Séances', 'Sessions')} value={String(data?.totals.sessions ?? 0)} />
+        <StatTile label={t('Séries', 'Sets')} value={compact(data?.totals.sets ?? 0)} />
+        <StatTile label={t('Temps d’entraînement', 'Training time')} value={`${Math.floor((data?.totals.minutes ?? 0) / 60)} h ${String((data?.totals.minutes ?? 0) % 60).padStart(2, '0')}`} />
+        <StatTile label={t('Records battus', 'Records beaten')} value={String(data?.totals.prs ?? 0)} />
       </Row>
 
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
-          <Text variant="lg">Niveau {lvl.level}</Text>
+          <Text variant="lg">{t('Niveau', 'Level')} {lvl.level}</Text>
           <Text color="textMuted">{data?.xp ?? 0} XP</Text>
         </Row>
-        <ProgressBar value={lvl.into / lvl.span} label={`${lvl.into} sur ${lvl.span} XP avant le niveau suivant`} />
+        <ProgressBar value={lvl.into / lvl.span} label={t(`${lvl.into} sur ${lvl.span} XP avant le niveau suivant`, `${lvl.into} of ${lvl.span} XP to the next level`)} />
       </Card>
 
       {data && !hasData ? (
-        <EmptyState title="Pas encore de données sur cette période" body="Termine une séance : tes graphiques se rempliront au fil des semaines." />
+        <EmptyState
+          title={t('Pas encore de données sur cette période', 'No data for this period yet')}
+          body={t('Termine une séance : tes graphiques se rempliront au fil des semaines.', 'Finish a session: your charts will fill up over the weeks.')}
+        />
       ) : null}
 
       {data && hasData ? (
         <>
-          <ChartCard title="Séries par semaine" subtitle="Touche une barre pour le détail">
+          <ChartCard title={t('Séries par semaine', 'Sets per week')} subtitle={t('Touche une barre pour le détail', 'Tap a bar for details')}>
             <ColumnChart
               color={colors.accent}
-              data={data.weekly.map((w) => ({ label: short(w.week), value: w.sets, title: `${weekTitle(w.week)} · ${w.sessions} séance${w.sessions > 1 ? 's' : ''}` }))}
-              describe={(v) => `${v} série${v > 1 ? 's' : ''}`}
+              data={data.weekly.map((w) => ({ label: short(w.week), value: w.sets, title: `${weekTitle(w.week)} · ${w.sessions} ${w.sessions > 1 ? t('séances', 'sessions') : t('séance', 'session')}` }))}
+              describe={(v) => `${v} ${v > 1 ? t('séries', 'sets') : t('série', 'set')}`}
             />
-            <DataTable head={['Semaine', 'Séances', 'Séries', 'Minutes']} rows={data.weekly.map((w) => [short(w.week), w.sessions, w.sets, w.minutes])} />
+            <DataTable head={[t('Semaine', 'Week'), t('Séances', 'Sessions'), t('Séries', 'Sets'), 'Minutes']} rows={data.weekly.map((w) => [short(w.week), w.sessions, w.sets, w.minutes])} />
           </ChartCard>
 
-          <ChartCard title="Régularité" subtitle={`Séries par jour, ${heatWeeks.length} dernières semaines`}>
+          <ChartCard title={t('Régularité', 'Consistency')} subtitle={t(`Séries par jour, ${heatWeeks.length} dernières semaines`, `Sets per day, last ${heatWeeks.length} weeks`)}>
             <CalendarHeatmap
               weeks={heatWeeks}
               values={data.daily}
               color={colors.accent}
               today={today}
-              describeDay={(date, v) => `${formatDay(date)} : ${v ? `${v} série${v > 1 ? 's' : ''}` : 'repos'}`}
+              describeDay={(date, v) => `${formatDay(date)} : ${v ? `${v} ${v > 1 ? t('séries', 'sets') : t('série', 'set')}` : t('repos', 'rest')}`}
             />
             <DataTable
-              head={['Jour', 'Séries']}
+              head={[t('Jour', 'Day'), t('Séries', 'Sets')]}
               rows={[...data.daily.entries()].sort(([a], [b]) => (a < b ? 1 : -1)).map(([d, v]) => [formatDay(d), v])}
             />
           </ChartCard>
 
-          <ChartCard title="Progression par exercice" subtitle="Meilleure série de chaque séance · points = records battus">
+          <ChartCard title={t('Progression par exercice', 'Progress per exercise')} subtitle={t('Meilleure série de chaque séance · points = records battus', 'Best set of each session · dots = records beaten')}>
             <Row wrap gap={1}>
               {data.exercises.slice(0, 10).map((e) => (
                 <Chip key={e.id} label={e.name} selected={chosen === e.id} onPress={() => setExercise(e.id)} />
@@ -115,12 +119,12 @@ export default function Progress() {
             </Row>
             {hasLoad ? (
               <Segmented
-                label="Mesure"
+                label={t('Mesure', 'Measure')}
                 value={metric}
                 onChange={setMetric}
                 options={[
-                  { value: 'reps', label: chosenEx?.default_unit === 'seconds' ? 'Durée' : 'Répétitions' },
-                  { value: 'load', label: 'Lest (kg)' },
+                  { value: 'reps', label: chosenEx?.default_unit === 'seconds' ? t('Durée', 'Duration') : t('Répétitions', 'Reps') },
+                  { value: 'load', label: t('Lest (kg)', 'Load (kg)') },
                 ]}
               />
             ) : null}
@@ -129,48 +133,50 @@ export default function Progress() {
                 <LineChart
                   area
                   labels={series.map((p) => short(p.date))}
-                  titles={series.map((p) => `${formatDay(p.date)} · ${p.sets} série${p.sets > 1 ? 's' : ''}${p.bestLoad ? ` · lest ${p.bestLoad} kg` : ''}${p.pr ? ' · record' : ''}`)}
+                  titles={series.map((p) => `${formatDay(p.date)} · ${p.sets} ${p.sets > 1 ? t('séries', 'sets') : t('série', 'set')}${p.bestLoad ? ` · ${t('lest', 'load')} ${p.bestLoad} kg` : ''}${p.pr ? ' · record' : ''}`)}
                   series={[
                     showLoad
-                      ? { key: 'load', name: `${chosenEx?.name ?? ''} (lest)`, color: colors.accent, values: series.map((p) => p.bestLoad) }
+                      ? { key: 'load', name: `${chosenEx?.name ?? ''} (${t('lest', 'load')})`, color: colors.accent, values: series.map((p) => p.bestLoad) }
                       : { key: 'best', name: chosenEx?.name ?? '', color: colors.accent, values: series.map((p) => p.best), markers: series.map((p) => p.pr) },
                   ]}
                   describe={(v) => `${v} ${unit}`}
                 />
                 <DataTable
-                  head={hasLoad ? ['Date', 'Meilleure', 'Lest', 'Séries'] : ['Date', 'Meilleure', 'Total', 'Séries']}
+                  head={hasLoad ? ['Date', t('Meilleure', 'Best'), t('Lest', 'Load'), t('Séries', 'Sets')] : ['Date', t('Meilleure', 'Best'), 'Total', t('Séries', 'Sets')]}
                   rows={series.map((p) => [short(p.date), `${p.best}${p.pr ? ' ★' : ''}`, hasLoad ? (p.bestLoad != null ? `${p.bestLoad} kg` : '—') : p.total, p.sets])}
                 />
               </>
             ) : (
               <Text variant="sm" color="textMuted">
-                Pas de séance avec cet exercice sur la période.
+                {t('Pas de séance avec cet exercice sur la période.', 'No session with this exercise in this period.')}
               </Text>
             )}
           </ChartCard>
 
-          <ChartCard title="Qualités travaillées" subtitle="Charge par semaine : chaque série compte la note de l’exercice (0 à 10)">
+          <ChartCard
+            title={t('Qualités travaillées', 'Qualities trained')}
+            subtitle={t('Charge par semaine : chaque série compte la note de l’exercice (0 à 10)', 'Load per week: each set counts the exercise’s score (0 to 10)')}>
             <LineChart
               labels={data.weekly.map((w) => short(w.week))}
               titles={data.weekly.map((w) => weekTitle(w.week))}
               series={[
-                { key: 's', name: 'Force', color: colors.qStrength, values: data.weekly.map((w) => w.strength) },
-                { key: 'f', name: 'Souplesse', color: colors.qFlexibility, values: data.weekly.map((w) => w.flexibility) },
-                { key: 'b', name: 'Équilibre', color: colors.qBalance, values: data.weekly.map((w) => w.balance) },
+                { key: 's', name: t('Force', 'Strength'), color: colors.qStrength, values: data.weekly.map((w) => w.strength) },
+                { key: 'f', name: t('Souplesse', 'Flexibility'), color: colors.qFlexibility, values: data.weekly.map((w) => w.flexibility) },
+                { key: 'b', name: t('Équilibre', 'Balance'), color: colors.qBalance, values: data.weekly.map((w) => w.balance) },
                 { key: 'c', name: 'Cardio', color: colors.qCardio, values: data.weekly.map((w) => w.cardio) },
               ]}
               describe={(v) => `${Math.round(v)} pts`}
             />
             <DataTable
-              head={['Semaine', 'Force', 'Soupl.', 'Équil.', 'Cardio']}
+              head={[t('Semaine', 'Week'), t('Force', 'Str.'), t('Soupl.', 'Flex.'), t('Équil.', 'Bal.'), 'Cardio']}
               rows={data.weekly.map((w) => [short(w.week), w.strength, w.flexibility, w.balance, w.cardio])}
             />
           </ChartCard>
         </>
       ) : null}
 
-      <SectionTitle>Records</SectionTitle>
-      {data && data.prs.length === 0 ? <EmptyState title="Pas encore de record" body="Termine une séance : tes meilleures séries apparaîtront ici." /> : null}
+      <SectionTitle>{t('Records', 'Records')}</SectionTitle>
+      {data && data.prs.length === 0 ? <EmptyState title={t('Pas encore de record', 'No record yet')} body={t('Termine une séance : tes meilleures séries apparaîtront ici.', 'Finish a session: your best sets will show here.')} /> : null}
       {(data?.prs ?? []).slice(0, 15).map((p) => (
         <Row key={`${p.exercise_id}${p.metric}`} style={{ justifyContent: 'space-between', paddingVertical: space[1] }}>
           <Row style={{ flex: 1 }}>
@@ -180,15 +186,15 @@ export default function Progress() {
             </Text>
           </Row>
           <Text weight="700">
-            {p.metric === 'load_kg' ? `+${p.value} kg` : `${p.value} ${p.metric === 'seconds' ? 's' : 'rép.'}`}
+            {p.metric === 'load_kg' ? `+${p.value} kg` : `${p.value} ${p.metric === 'seconds' ? 's' : t('rép.', 'reps')}`}
           </Text>
         </Row>
       ))}
 
-      <SectionTitle>Historique</SectionTitle>
-      {data && data.history.length === 0 ? <EmptyState title="Aucune séance terminée" /> : null}
+      <SectionTitle>{t('Historique', 'History')}</SectionTitle>
+      {data && data.history.length === 0 ? <EmptyState title={t('Aucune séance terminée', 'No finished session')} /> : null}
       {(data?.history ?? []).map((h) => (
-        <Card key={h.id} onPress={() => router.push(`/summary/${h.id}`)} accessibilityLabel={`${h.routine_name}, voir le bilan`}>
+        <Card key={h.id} onPress={() => router.push(`/summary/${h.id}`)} accessibilityLabel={`${h.routine_name}, ${t('voir le bilan', 'see the summary')}`}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text weight="600">{h.routine_name}</Text>
             <Text variant="sm" color="textMuted">
@@ -196,7 +202,7 @@ export default function Progress() {
             </Text>
           </View>
           <Text variant="sm" color="textMuted">
-            {new Date(h.started_at).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })} · {h.sets} séries
+            {new Date(h.started_at).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })} · {h.sets} {t('séries', 'sets')}
           </Text>
         </Card>
       ))}

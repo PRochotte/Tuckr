@@ -15,6 +15,7 @@ import Svg, { Circle } from 'react-native-svg';
 
 import { layout, radius, space, useTheme, type Colors } from '@/theme/theme';
 import { tokens, type ColorRole, type TypeRole } from '@/theme/tokens';
+import { t } from '@/i18n';
 
 // ---------- Text ----------
 export function Text({
@@ -410,7 +411,7 @@ export function Stepper({
   );
   return (
     <View accessibilityLabel={`${label}: ${value} ${unit ?? ''}`} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space[5] }}>
-      {btn('−', -step, `Moins ${step}`)}
+      {btn('−', -step, t(`Moins ${step}`, `Minus ${step}`))}
       <View style={{ alignItems: 'center', minWidth: 120 }}>
         <Text variant="timer">{value}</Text>
         {unit ? (
@@ -419,7 +420,7 @@ export function Stepper({
           </Text>
         ) : null}
       </View>
-      {btn('+', step, `Plus ${step}`)}
+      {btn('+', step, t(`Plus ${step}`, `Plus ${step}`))}
     </View>
   );
 }
@@ -517,7 +518,7 @@ export function DifficultyMeter({ value }: { value: number }) {
   const { colors } = useTheme();
   const steps = Math.ceil(value / 2);
   return (
-    <View accessibilityLabel={`Difficulté ${value} sur 10`} style={{ flexDirection: 'row', gap: 2 }}>
+    <View accessibilityLabel={t(`Difficulté ${value} sur 10`, `Difficulty ${value} out of 10`)} style={{ flexDirection: 'row', gap: 2 }}>
       {[1, 2, 3, 4, 5].map((i) => (
         <View key={i} style={{ width: 6, height: 14, borderRadius: 2, backgroundColor: i <= steps ? colors.accent : colors.surface2 }} />
       ))}
@@ -594,7 +595,7 @@ export function MiniStepper({
   const btn = (txt: string, delta: number) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${delta > 0 ? 'plus' : 'moins'} ${step}`}
+      accessibilityLabel={`${label} ${delta > 0 ? t('plus', 'plus') : t('moins', 'minus')} ${step}`}
       disabled={delta < 0 ? value <= min : value >= max}
       onPress={() => onChange(Math.min(max, Math.max(min, value + delta)))}
       style={({ pressed }) => ({
@@ -642,7 +643,7 @@ export function ColorPicker({ value, onChange, label }: { value: string; onChang
           <Pressable
             key={a}
             accessibilityRole="radio"
-            accessibilityLabel={ACCENT_NAMES[a]}
+            accessibilityLabel={accentName(a)}
             accessibilityState={{ checked: on }}
             onPress={() => onChange(a)}
             style={{
@@ -660,14 +661,15 @@ export function ColorPicker({ value, onChange, label }: { value: string; onChang
   );
 }
 
-export const ACCENT_NAMES: Record<keyof typeof tokens.accents, string> = {
-  blue: 'Bleu',
-  indigo: 'Indigo',
-  orange: 'Orange',
-  green: 'Vert',
-  purple: 'Violet',
-  red: 'Rouge',
+const ACCENT_LABELS: Record<keyof typeof tokens.accents, [string, string]> = {
+  blue: ['Bleu', 'Blue'],
+  indigo: ['Indigo', 'Indigo'],
+  orange: ['Orange', 'Orange'],
+  green: ['Vert', 'Green'],
+  purple: ['Violet', 'Purple'],
+  red: ['Rouge', 'Red'],
 };
+export const accentName = (a: keyof typeof tokens.accents) => t(...ACCENT_LABELS[a]);
 
 // ---------- typeable number with − / + (quiz, loads) ----------
 export function NumberField({
@@ -700,7 +702,7 @@ export function NumberField({
   const btn = (txt: string, d: number) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${d > 0 ? 'plus' : 'moins'} ${step}`}
+      accessibilityLabel={`${label} ${d > 0 ? t('plus', 'plus') : t('moins', 'minus')} ${step}`}
       onPress={() => bump(d)}
       style={({ pressed }) => ({
         width: 44,

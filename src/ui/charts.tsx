@@ -21,6 +21,7 @@ import Svg, {
 
 import { radius, space, useTheme } from "@/theme/theme";
 import { Row, Text } from "./primitives";
+import { t } from '@/i18n';
 
 const AXIS_FONT = 11;
 // SVG text defaults to a serif face on the web: pin the sans used by the rest of the UI
@@ -112,7 +113,7 @@ export function DataTable({
         hitSlop={8}
       >
         <Text variant="sm" color="accent" weight="600">
-          {open ? "Masquer les valeurs" : "Voir les valeurs"}
+          {open ? t('Masquer les valeurs', 'Hide values') : t('Voir les valeurs', 'Show values')}
         </Text>
       </Pressable>
       {open ? (
@@ -396,7 +397,7 @@ export function LineChart({
           onResponderGrant={pick}
           onResponderMove={pick}
           onResponderTerminationRequest={() => true}
-          accessibilityLabel={`Graphique : ${series.map((s) => s.name).join(", ")}`}
+          accessibilityLabel={`${t('Graphique', 'Chart')} : ${series.map((s) => s.name).join(", ")}`}
         >
           <Svg width={width} height={height}>
             {ticks.map((t) => (
@@ -594,7 +595,7 @@ export function CalendarHeatmap({
   return (
     <View onLayout={onLayout} style={{ gap: space[2] }}>
       <Readout
-        title="Touche un jour pour le détail"
+        title={t('Touche un jour pour le détail', 'Tap a day for details')}
         rows={[{ value: describeDay(shownDate, values.get(shownDate) ?? 0) }]}
       />
       {cell > 0 ? (
@@ -671,7 +672,7 @@ export function CalendarHeatmap({
       ) : null}
       <Row gap={1} style={{ alignSelf: "flex-end" }}>
         <Text variant="xs" color="textMuted">
-          Moins
+          {t('Moins', 'Less')}
         </Text>
         {[0, 1, 2, 3, 4].map((lv) => (
           <View
@@ -686,7 +687,7 @@ export function CalendarHeatmap({
           />
         ))}
         <Text variant="xs" color="textMuted">
-          Plus
+          {t('Plus', 'More')}
         </Text>
       </Row>
     </View>

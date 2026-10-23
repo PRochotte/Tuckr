@@ -5,20 +5,21 @@ import { Alert, Platform, View } from 'react-native';
 
 import { copyDay, getProgram, removeSlot, saveProgramSettings, setProgramStatus, weekLoad } from '@/data/builder';
 import { useDb, useLoad } from '@/data/hooks';
-import { WEEKDAY_LONG, WEEKDAY_SHORT } from '@/data/util';
+import { weekdayLong, weekdayShort } from '@/data/util';
 import { radius, space, useTheme } from '@/theme/theme';
 import { Button, Card, Chip, ColorPicker, Field, IconButton, programColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
-const DURATIONS: { label: string; value: number | null }[] = [
-  { label: '4 sem.', value: 4 },
-  { label: '8 sem.', value: 8 },
-  { label: '12 sem.', value: 12 },
-  { label: 'Sans fin', value: null },
+const durations = (): { label: string; value: number | null }[] => [
+  { label: t('4 sem.', '4 wk'), value: 4 },
+  { label: t('8 sem.', '8 wk'), value: 8 },
+  { label: t('12 sem.', '12 wk'), value: 12 },
+  { label: t('Sans fin', 'Open-ended'), value: null },
 ];
-const DELOADS: { label: string; value: number | null }[] = [
-  { label: 'Aucune', value: null },
-  { label: 'Toutes les 4 sem.', value: 4 },
-  { label: 'Toutes les 6 sem.', value: 6 },
+const deloads = (): { label: string; value: number | null }[] => [
+  { label: t('Aucune', 'None'), value: null },
+  { label: t('Toutes les 4 sem.', 'Every 4 wk'), value: 4 },
+  { label: t('Toutes les 6 sem.', 'Every 6 wk'), value: 6 },
 ];
 
 export default function ProgramBuilder() {
@@ -48,33 +49,33 @@ export default function ProgramBuilder() {
       setBusy(false);
       const msg = (e as Error).message;
       if (Platform.OS === 'web') window.alert(msg);
-      else Alert.alert('À compléter', msg);
+      else Alert.alert(t('À compléter', 'Incomplete'), msg);
     }
   }
 
   return (
     <Screen edges={['bottom']}>
-      <Stack.Screen options={{ title: j.status === 'draft' ? 'Nouveau programme' : 'Modifier le programme' }} />
-      <Field label="Nom" value={s.name} onChangeText={(name) => set({ name })} error={s.name.trim() ? undefined : 'Donne un nom au programme'} />
+      <Stack.Screen options={{ title: j.status === 'draft' ? t('Nouveau programme', 'New program') : t('Modifier le programme', 'Edit the program') }} />
+      <Field label={t('Nom', 'Name')} value={s.name} onChangeText={(name) => set({ name })} error={s.name.trim() ? undefined : t('Donne un nom au programme', 'Give the program a name')} />
       <Text variant="sm" color="textMuted">
-        Couleur (repère dans le calendrier et les graphiques)
+        {t('Couleur (repère dans le calendrier et les graphiques)', 'Colour (marker in the calendar and charts)')}
       </Text>
-      <ColorPicker label="Couleur du programme" value={s.color} onChange={(color) => set({ color })} />
+      <ColorPicker label={t('Couleur du programme', 'Program colour')} value={s.color} onChange={(color) => set({ color })} />
 
-      <SectionTitle>Jours et routines</SectionTitle>
+      <SectionTitle>{t('Jours et routines', 'Days and routines')}</SectionTitle>
       <Text variant="sm" color="textMuted">
-        Ajoute une ou plusieurs routines aux jours où ce programme revient chaque semaine.
+        {t('Ajoute une ou plusieurs routines aux jours où ce programme revient chaque semaine.', 'Add one or more routines on the days this program repeats each week.')}
       </Text>
       {copyFrom != null ? (
         <Card tone="accent">
-          <Text weight="600">Copier {WEEKDAY_LONG[copyFrom - 1].toLowerCase()} vers…</Text>
+          <Text weight="600">{t(`Copier ${weekdayLong()[copyFrom - 1].toLowerCase()} vers…`, `Copy ${weekdayLong()[copyFrom - 1]} to…`)}</Text>
           <Row wrap>
             {[1, 2, 3, 4, 5, 6, 7]
               .filter((d) => d !== copyFrom)
               .map((d) => (
                 <Chip
                   key={d}
-                  label={WEEKDAY_LONG[d - 1]}
+                  label={weekdayLong()[d - 1]}
                   onPress={async () => {
                     await copyDay(db, id, copyFrom, [d]);
                     reload();
@@ -82,7 +83,7 @@ export default function ProgramBuilder() {
                 />
               ))}
           </Row>
-          <Button label="Terminé" size="sm" variant="secondary" onPress={() => setCopyFrom(null)} />
+          <Button label={t('Terminé', 'Done')} size="sm" variant="secondary" onPress={() => setCopyFrom(null)} />
         </Card>
       ) : null}
       {[1, 2, 3, 4, 5, 6, 7].map((d) => {
@@ -102,14 +103,14 @@ export default function ProgramBuilder() {
                     backgroundColor: daySlots.length ? programColor(s.color, scheme) : colors.surface2,
                   }}>
                   <Text variant="sm" weight="700" color={daySlots.length ? 'onAccent' : 'textMuted'}>
-                    {WEEKDAY_SHORT[d - 1]}
+                    {weekdayShort()[d - 1]}
                   </Text>
                 </View>
-                <Text weight="600">{WEEKDAY_LONG[d - 1]}</Text>
+                <Text weight="600">{weekdayLong()[d - 1]}</Text>
               </Row>
               <Row gap={1}>
-                {daySlots.length ? <IconButton label={`Copier ${WEEKDAY_LONG[d - 1]} vers un autre jour`} icon={<Copy color={colors.textMuted} size={18} />} onPress={() => setCopyFrom(d)} /> : null}
-                <IconButton label={`Ajouter une routine le ${WEEKDAY_LONG[d - 1]}`} filled icon={<Plus color={colors.accent} size={20} />} onPress={() => router.push(`/program/choose?program=${id}&day=${d}`)} />
+                {daySlots.length ? <IconButton label={t(`Copier ${weekdayLong()[d - 1]} vers un autre jour`, `Copy ${weekdayLong()[d - 1]} to another day`)} icon={<Copy color={colors.textMuted} size={18} />} onPress={() => setCopyFrom(d)} /> : null}
+                <IconButton label={t(`Ajouter une routine le ${weekdayLong()[d - 1]}`, `Add a routine on ${weekdayLong()[d - 1]}`)} filled icon={<Plus color={colors.accent} size={20} />} onPress={() => router.push(`/program/choose?program=${id}&day=${d}`)} />
               </Row>
             </Row>
             {daySlots.map((slot) => (
@@ -124,9 +125,9 @@ export default function ProgramBuilder() {
                     </Text>
                   ) : null}
                 </View>
-                <IconButton label={`Modifier ${slot.routine_name}`} icon={<Pencil color={colors.textMuted} size={18} />} onPress={() => router.push(`/routine/${slot.routine_id}`)} />
+                <IconButton label={`${t('Modifier', 'Edit')} ${slot.routine_name}`} icon={<Pencil color={colors.textMuted} size={18} />} onPress={() => router.push(`/routine/${slot.routine_id}`)} />
                 <IconButton
-                  label={`Retirer ${slot.routine_name} du ${WEEKDAY_LONG[d - 1]}`}
+                  label={t(`Retirer ${slot.routine_name} du ${weekdayLong()[d - 1]}`, `Remove ${slot.routine_name} from ${weekdayLong()[d - 1]}`)}
                   icon={<X color={colors.textMuted} size={18} />}
                   onPress={async () => {
                     await removeSlot(db, slot.id);
@@ -137,41 +138,42 @@ export default function ProgramBuilder() {
             ))}
             {!daySlots.length ? (
               <Text variant="xs" color="textMuted">
-                Repos{others.length ? ` · déjà prévu : ${others.map((o) => o.name).join(', ')}` : ''}
+                {t('Repos', 'Rest')}
+                {others.length ? ` · ${t('déjà prévu', 'already planned')} : ${others.map((o) => o.name).join(', ')}` : ''}
               </Text>
             ) : others.length ? (
               <Text variant="xs" color="warning">
-                Aussi ce jour-là : {others.map((o) => o.name).join(', ')}
+                {t('Aussi ce jour-là', 'Also that day')} : {others.map((o) => o.name).join(', ')}
               </Text>
             ) : null}
           </Card>
         );
       })}
 
-      <SectionTitle>Durée</SectionTitle>
+      <SectionTitle>{t('Durée', 'Length')}</SectionTitle>
       <Row wrap>
-        {DURATIONS.map((o) => (
+        {durations().map((o) => (
           <Chip key={o.label} label={o.label} selected={s.duration === o.value} onPress={() => set({ duration: o.value })} />
         ))}
       </Row>
-      <SectionTitle>Semaine de décharge</SectionTitle>
+      <SectionTitle>{t('Semaine de décharge', 'Deload week')}</SectionTitle>
       <Text variant="sm" color="textMuted">
-        Une semaine plus légère (moitié des séries) pour récupérer.
+        {t('Une semaine plus légère (moitié des séries) pour récupérer.', 'A lighter week (half the sets) to recover.')}
       </Text>
       <Row wrap>
-        {DELOADS.map((o) => (
+        {deloads().map((o) => (
           <Chip key={o.label} label={o.label} selected={s.deload === o.value} onPress={() => set({ deload: o.value })} />
         ))}
       </Row>
 
       <View style={{ gap: space[2], marginTop: space[4] }}>
         {j.status !== 'active' ? (
-          <Button label="Enregistrer et activer" size="lg" loading={busy} disabled={!daysUsed.size || !s.name.trim()} onPress={() => save(true)} />
+          <Button label={t('Enregistrer et activer', 'Save and activate')} size="lg" loading={busy} disabled={!daysUsed.size || !s.name.trim()} onPress={() => save(true)} />
         ) : null}
-        <Button label={j.status === 'active' ? 'Enregistrer' : 'Enregistrer sans activer'} variant={j.status === 'active' ? 'primary' : 'secondary'} size="lg" loading={busy} onPress={() => save(false)} />
+        <Button label={j.status === 'active' ? t('Enregistrer', 'Save') : t('Enregistrer sans activer', 'Save without activating')} variant={j.status === 'active' ? 'primary' : 'secondary'} size="lg" loading={busy} onPress={() => save(false)} />
         {!daysUsed.size ? (
           <Text variant="sm" color="textMuted" center>
-            Ajoute au moins une routine sur un jour pour pouvoir activer le programme.
+            {t('Ajoute au moins une routine sur un jour pour pouvoir activer le programme.', 'Add at least one routine on a day to be able to activate the program.')}
           </Text>
         ) : null}
       </View>

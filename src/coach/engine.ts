@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addDays, daysBetween, localDate, nowIso, uuid } from '@/data/util';
 import { EMPTY_QUIZ, type QuizAnswers } from './quiz';
+import { t as tr } from '@/i18n';
 
 // `load`: minimum added weight in kg for a set to count (weighted tiers)
 export type Criterion = { exercise_id: string; sets: number; target: number; sessions: number; load?: number };
@@ -105,9 +106,9 @@ export async function evaluateAfterWorkout(db: SQLiteDatabase, sessionId: string
       await addMessage(db, {
         kind: 'unlock',
         rule: `unlock:${s.next.id}`,
-        title: `Palier ${s.next.tier} débloqué : ${s.next.name}`,
-        body: `${s.name} : tu as validé « ${s.tier.name} ». ${s.next.advice ?? ''}`.trim(),
-        action: { label: 'Mettre à jour mon programme', route: '/coach' },
+        title: tr(`Palier ${s.next.tier} débloqué : ${s.next.name}`, `Tier ${s.next.tier} unlocked: ${s.next.name}`),
+        body: tr(`${s.name} : tu as validé « ${s.tier.name} ». ${s.next.advice ?? ''}`, `${s.name}: you passed “${s.tier.name}”. ${s.next.advice ?? ''}`).trim(),
+        action: { label: tr('Mettre à jour mon programme', 'Update my program'), route: '/coach' },
       });
       unlocks.push({ trackName: s.name, tier: s.next.tier, tierName: s.next.name });
     } else {
@@ -142,9 +143,9 @@ export async function runDailyRules(db: SQLiteDatabase) {
     await addMessage(db, {
       kind: 'warning',
       rule: `missed:${week}`,
-      title: 'Deux séances manquées cette semaine',
-      body: 'Pas grave. Reprends avec la prochaine séance prévue, sans rattraper les autres. Si tu manques de temps, choisis une durée plus courte dans ton programme.',
-      action: { label: 'Voir mon programme', route: '/programs' },
+      title: tr('Deux séances manquées cette semaine', 'Two sessions missed this week'),
+      body: tr('Pas grave. Reprends avec la prochaine séance prévue, sans rattraper les autres. Si tu manques de temps, choisis une durée plus courte dans ton programme.', 'No big deal. Pick up with the next planned session without making up the others. Short on time? Choose a shorter session length in your program.'),
+      action: { label: tr('Voir mon programme', 'See my program'), route: '/programs' },
     });
   }
 
@@ -155,8 +156,8 @@ export async function runDailyRules(db: SQLiteDatabase) {
       await addMessage(db, {
         kind: 'tip',
         rule: `comeback:${last.ended_at.slice(0, 10)}`,
-        title: 'Bon retour !',
-        body: `Ta dernière séance date de ${gap} jours. Pour la première, vise environ 80 % de tes répétitions habituelles.`,
+        title: tr('Bon retour !', 'Welcome back!'),
+        body: tr(`Ta dernière séance date de ${gap} jours. Pour la première, vise environ 80 % de tes répétitions habituelles.`, `Your last session was ${gap} days ago. For the first one back, aim for about 80% of your usual reps.`),
       });
     }
   }
@@ -166,9 +167,9 @@ export async function runDailyRules(db: SQLiteDatabase) {
     await addMessage(db, {
       kind: 'checkin',
       rule: `recheck:${placed.at.slice(0, 10)}`,
-      title: 'Six semaines déjà : on refait le point ?',
-      body: 'Un nouveau test de niveau permet d’ajuster tes paliers si tu as progressé plus vite que prévu.',
-      action: { label: 'Refaire le test', route: '/coach' },
+      title: tr('Six semaines déjà : on refait le point ?', 'Six weeks already: time for a check-in?'),
+      body: tr('Un nouveau test de niveau permet d’ajuster tes paliers si tu as progressé plus vite que prévu.', 'A new level test adjusts your tiers if you progressed faster than planned.'),
+      action: { label: tr('Refaire le test', 'Retake the test'), route: '/coach' },
     });
   }
 }

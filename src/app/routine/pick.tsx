@@ -10,19 +10,21 @@ import type { Exercise } from '@/data/types';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Chip, DifficultyMeter, EmptyState, ListRow, Row, Screen, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
-const CATEGORIES: { value: Exercise['category'] | null; label: string }[] = [
-  { value: null, label: 'Tout' },
-  { value: 'strength', label: 'Force' },
-  { value: 'flexibility', label: 'Souplesse' },
-  { value: 'balance', label: 'Équilibre' },
-  { value: 'cardio', label: 'Cardio' },
-  { value: 'skill', label: 'Figures' },
+const categories = (): { value: Exercise['category'] | null; label: string }[] => [
+  { value: null, label: t('Tout', 'All') },
+  { value: 'strength', label: t('Force', 'Strength') },
+  { value: 'flexibility', label: t('Souplesse', 'Flexibility') },
+  { value: 'balance', label: t('Équilibre', 'Balance') },
+  { value: 'cardio', label: t('Cardio', 'Cardio') },
+  { value: 'skill', label: t('Figures', 'Skills') },
 ];
 
 // Adds exercises to a routine; stays open so several can be added in a row.
 export default function PickExercise() {
   const { routine } = useLocalSearchParams<{ routine: string }>();
+  const CATEGORIES = categories();
   const db = useDb();
   const { colors } = useTheme();
   const [text, setText] = useState('');
@@ -43,8 +45,8 @@ export default function PickExercise() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], borderWidth: 1, borderColor: colors.borderInput, borderRadius: radius.md, paddingHorizontal: space[3], backgroundColor: colors.surface }}>
         <Search color={colors.textMuted} size={20} />
         <TextInput
-          accessibilityLabel="Rechercher un exercice"
-          placeholder="Rechercher un exercice"
+          accessibilityLabel={t('Rechercher un exercice', 'Search exercises')}
+          placeholder={t('Rechercher un exercice', 'Search exercises')}
           placeholderTextColor={colors.textMuted}
           value={text}
           onChangeText={setText}
@@ -56,14 +58,14 @@ export default function PickExercise() {
         {CATEGORIES.map((c) => (
           <Chip key={c.label} label={c.label} selected={category === c.value} onPress={() => setCategory(c.value)} />
         ))}
-        <Chip label="Avec mon matériel" selected={onlyMine} onPress={() => setOnlyMine(!onlyMine)} />
+        <Chip label={t('Avec mon matériel', 'With my equipment')} selected={onlyMine} onPress={() => setOnlyMine(!onlyMine)} />
       </Row>
       {added.length ? (
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="sm" color="success" live>
-            {added.length} ajouté{added.length > 1 ? 's' : ''}
+            {added.length} {t(`ajouté${added.length > 1 ? 's' : ''}`, 'added')}
           </Text>
-          <Button label="Terminé" size="sm" onPress={() => router.back()} />
+          <Button label={t('Terminé', 'Done')} size="sm" onPress={() => router.back()} />
         </Row>
       ) : null}
       {message ? (
@@ -71,7 +73,10 @@ export default function PickExercise() {
           {message}
         </Text>
       ) : null}
-      {data && data.length === 0 ? <EmptyState title="Aucun exercice" body="Essaie un autre mot, ou retire le filtre « Avec mon matériel »." /> : null}
+      {data && data.length === 0 ? <EmptyState
+          title={t('Aucun exercice', 'No exercise')}
+          body={t('Essaie un autre mot, ou retire le filtre « Avec mon matériel ».', 'Try another word, or remove the “With my equipment” filter.')}
+        /> : null}
       <View style={{ gap: space[2] }}>
         {(data ?? []).map((e) => {
           const n = added.filter((x) => x === e.id).length;
@@ -79,7 +84,7 @@ export default function PickExercise() {
             <ListRow
               key={e.id}
               title={e.name}
-              subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''} · ${e.default_unit === 'seconds' ? 'en secondes' : 'en répétitions'}`}
+              subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''} · ${e.default_unit === 'seconds' ? t('en secondes', 'in seconds') : t('en répétitions', 'in reps')}`}
               leading={<ExerciseFigure exerciseId={e.id} category={e.category} size={52} />}
               trailing={
                 <Row>

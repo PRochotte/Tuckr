@@ -2,6 +2,7 @@
 // Catalog ids are stable slugs (ex.*, eq.*, mu.*, ob.*, tr.*, ti.*) so exports merge across phones.
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { EQUIPMENT_EN, EXERCISES_EN, MUSCLES_EN, OBJECTIVES_EN, TRACKS_EN } from './catalog/en';
 import { EXTRA_EQUIPMENT, EXTRA_EXERCISES, EXTRA_OBJECTIVES, EXTRA_TREE, OBJECTIVE_OVERRIDES } from './catalog/extra';
 import { TRACKS } from './catalog/tracks';
 import type { Ex, Objective } from './catalog/types';
@@ -206,6 +207,43 @@ export async function seedCatalog(db: SQLiteDatabase) {
     // a track that got shorter must not leave tiers behind
     await db.runAsync('delete from coach_tiers where track_id = ? and tier > ?', trackId, tr.tiers.length);
   }
+  // catalogue text is French again: the language provider rewrites it if another language is chosen
+  await db.runAsync("insert into settings (key, value) values ('catalog_text', 'fr|fr') on conflict(key) do update set value = excluded.value");
 }
 
 export const EXERCISE_COUNT = ALL_EXERCISES.length;
+
+// Rewrites the catalogue's visible text in the chosen languages: exercise names follow `ex`,
+// everything else (descriptions, cues, muscles, equipment, objectives, coach tiers) follows `ui`.
+// Custom exercises are left alone. Missing translations fall back to French.
+export async function applyCatalogText(db: SQLiteDatabase, ui: 'fr' | 'en', ex: 'fr' | 'en') {
+  await db.withTransactionAsync(async () => {
+    for (const e of ALL_EXERCISES) {
+      const en = EXERCISES_EN[e.slug];
+      const name = ex === 'en' && en ? en[0] : e.name;
+      const desc = ui === 'en' && en ? en[1] : e.desc;
+      const cues = ui === 'en' && en ? en[2] : e.cues;
+      await db.runAsync('update exercises set name = ?, description = ?, cues = ? where id = ?', name, desc, JSON.stringify(cues), `ex.${e.slug}`);
+    }
+    for (const [slug, name] of MUSCLES) {
+      await db.runAsync('update muscles set name = ? where id = ?', ui === 'en' ? (MUSCLES_EN[slug] ?? name) : name, `mu.${slug}`);
+    }
+    for (const [slug, name] of [...EQUIPMENT, ...EXTRA_EQUIPMENT]) {
+      await db.runAsync('update equipment set name = ? where id = ?', ui === 'en' ? (EQUIPMENT_EN[slug] ?? name) : name, `eq.${slug}`);
+    }
+    for (const o of ALL_OBJECTIVES) {
+      await db.runAsync('update objectives set name = ? where id = ?', ui === 'en' ? (OBJECTIVES_EN[o.slug] ?? o.name) : o.name, `ob.${o.slug}`);
+    }
+    for (const tr of TRACKS) {
+      const en = ui === 'en' ? TRACKS_EN[tr.slug] : undefined;
+      await db.runAsync('update coach_tracks set name = ? where id = ?', en?.name ?? tr.name, `tr.${tr.slug}`);
+      for (const [i, ti] of tr.tiers.entries()) {
+        const [name, advice] = en?.tiers[i] ?? [ti.name, ti.advice];
+        await db.runAsync('update coach_tiers set name = ?, advice = ? where id = ?', name, advice, `ti.${tr.slug}.${ti.tier}`);
+      }
+    }
+  });
+}
+
+// Track names for screens that read the bundled list directly.
+export const trackName = (slug: string, fr: string, ui: 'fr' | 'en') => (ui === 'en' ? (TRACKS_EN[slug]?.name ?? fr) : fr);

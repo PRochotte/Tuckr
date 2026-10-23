@@ -6,10 +6,11 @@ import { Alert, View } from 'react-native';
 import { createCustomProgram, createProgramFromTemplate } from '@/data/builder';
 import { useDb } from '@/data/hooks';
 import { generateProgram } from '@/data/programs';
-import { PROGRAM_TEMPLATES } from '@/data/routines';
-import { WEEKDAY_LONG, WEEKDAY_SHORT } from '@/data/util';
+import { programTemplates } from '@/data/routines';
+import { weekdayLong, weekdayShort } from '@/data/util';
 import { space, useTheme } from '@/theme/theme';
 import { Button, Card, Chip, Field, MiniStepper, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 type Mode = 'build' | 'template' | 'generate';
 
@@ -30,19 +31,19 @@ export default function NewProgram() {
       await fn();
     } catch (e) {
       setBusy(false);
-      Alert.alert('Erreur', (e as Error).message);
+      Alert.alert(t('Erreur', 'Error'), (e as Error).message);
     }
   }
 
   return (
     <Screen edges={['bottom']}>
       <Segmented<Mode>
-        label="Façon de créer"
+        label={t('Façon de créer', 'How to create')}
         value={mode}
         onChange={setMode}
         options={[
-          { value: 'build', label: 'Construire' },
-          { value: 'template', label: 'Modèle' },
+          { value: 'build', label: t('Construire', 'Build') },
+          { value: 'template', label: t('Modèle', 'Template') },
           { value: 'generate', label: 'Coach' },
         ]}
       />
@@ -52,18 +53,20 @@ export default function NewProgram() {
           <Card>
             <Row>
               <Hammer color={colors.accent} size={20} />
-              <Text weight="700">Construire mon programme</Text>
+              <Text weight="700">{t('Construire mon programme', 'Build my program')}</Text>
             </Row>
-            <Text color="textMuted">Donne-lui un nom (Push, Pull, Haut du corps…), puis place tes routines sur les jours de la semaine où il revient.</Text>
+            <Text color="textMuted">
+              {t('Donne-lui un nom (Push, Pull, Haut du corps…), puis place tes routines sur les jours de la semaine où il revient.', 'Give it a name (Push, Pull, Upper body…), then place your routines on the weekdays it repeats.')}
+            </Text>
           </Card>
-          <Field label="Nom du programme" value={name} onChangeText={setName} placeholder="Ex. Push" />
+          <Field label={t('Nom du programme', 'Program name')} value={name} onChangeText={setName} placeholder={t('Ex. Push', 'E.g. Push')} />
           <Row wrap>
-            {['Push', 'Pull', 'Jambes', 'Haut du corps', 'Gainage', 'Mobilité'].map((n) => (
+            {['Push', 'Pull', t('Jambes', 'Legs'), t('Haut du corps', 'Upper body'), t('Gainage', 'Core'), t('Mobilité', 'Mobility')].map((n) => (
               <Chip key={n} label={n} selected={name === n} onPress={() => setName(n)} />
             ))}
           </Row>
           <Button
-            label="Créer et choisir les jours"
+            label={t('Créer et choisir les jours', 'Create and pick the days')}
             size="lg"
             loading={busy}
             disabled={!name.trim()}
@@ -82,26 +85,33 @@ export default function NewProgram() {
           <Row>
             <LayoutTemplate color={colors.accent} size={20} />
             <Text color="textMuted" style={{ flex: 1 }}>
-              Un point de départ que tu peux ensuite modifier entièrement. Les exercices sont adaptés à ton matériel.
+              {t('Un point de départ que tu peux ensuite modifier entièrement. Les exercices sont adaptés à ton matériel.', 'A starting point you can then change completely. Exercises are adapted to your equipment.')}
             </Text>
           </Row>
-          {PROGRAM_TEMPLATES.map((t) => (
+          {programTemplates().map((tpl) => (
             <Card
-              key={t.key}
+              key={tpl.key}
               onPress={() =>
                 run(async () => {
-                  const { programId, swapped } = await createProgramFromTemplate(db, t.key);
-                  if (swapped) Alert.alert('Adapté à ton matériel', `${swapped} exercice${swapped > 1 ? 's ont été remplacés' : ' a été remplacé'} par une variante faisable avec ton équipement.`);
+                  const { programId, swapped } = await createProgramFromTemplate(db, tpl.key);
+                  if (swapped)
+                    Alert.alert(
+                      t('Adapté à ton matériel', 'Adapted to your equipment'),
+                      t(
+                        `${swapped} exercice${swapped > 1 ? 's ont été remplacés' : ' a été remplacé'} par une variante faisable avec ton équipement.`,
+                        `${swapped} exercise${swapped > 1 ? 's were' : ' was'} replaced by a variation you can do with your equipment.`,
+                      ),
+                    );
                   router.replace(`/program/edit/${programId}`);
                 })
               }
-              accessibilityLabel={`Modèle ${t.name}`}>
-              <Text weight="700">{t.name}</Text>
+              accessibilityLabel={`${t('Modèle', 'Template')} ${tpl.name}`}>
+              <Text weight="700">{tpl.name}</Text>
               <Text variant="sm" color="textMuted">
-                {t.description}
+                {tpl.description}
               </Text>
               <Text variant="xs" color="textMuted">
-                {t.days.map(([d]) => WEEKDAY_SHORT[d - 1]).join(' · ')}
+                {tpl.days.map(([d]) => weekdayShort()[d - 1]).join(' · ')}
               </Text>
             </Card>
           ))}
@@ -113,22 +123,24 @@ export default function NewProgram() {
           <Card>
             <Row>
               <Sparkles color={colors.accent} size={20} />
-              <Text weight="700">Généré par le coach</Text>
+              <Text weight="700">{t('Généré par le coach', 'Built by the coach')}</Text>
             </Row>
-            <Text color="textMuted">Le coach prend les exercices de ton palier actuel dans chaque domaine. Il remplace ton programme généré précédent, pas tes programmes personnalisés.</Text>
+            <Text color="textMuted">
+              {t('Le coach prend les exercices de ton palier actuel dans chaque domaine. Il remplace ton programme généré précédent, pas tes programmes personnalisés.', 'The coach uses the exercises of your current tier in each area. It replaces your previous generated program, not your custom ones.')}
+            </Text>
           </Card>
-          <SectionTitle>Jours</SectionTitle>
+          <SectionTitle>{t('Jours', 'Days')}</SectionTitle>
           <Row wrap>
-            {WEEKDAY_LONG.map((d, i) => (
+            {weekdayLong().map((d, i) => (
               <Chip key={d} label={d} selected={weekdays.includes(i + 1)} onPress={() => setWeekdays(weekdays.includes(i + 1) ? weekdays.filter((x) => x !== i + 1) : [...weekdays, i + 1])} />
             ))}
           </Row>
           <Row wrap>
-            <MiniStepper label="Minutes par séance" value={minutes} onChange={setMinutes} min={10} max={180} step={5} />
-            <MiniStepper label="Durée (semaines)" value={weeks} onChange={setWeeks} min={1} max={52} />
+            <MiniStepper label={t('Minutes par séance', 'Minutes per session')} value={minutes} onChange={setMinutes} min={10} max={180} step={5} />
+            <MiniStepper label={t('Durée (semaines)', 'Length (weeks)')} value={weeks} onChange={setWeeks} min={1} max={52} />
           </Row>
           <Button
-            label="Générer et activer"
+            label={t('Générer et activer', 'Generate and activate')}
             size="lg"
             disabled={!weekdays.length}
             loading={busy}
@@ -136,7 +148,7 @@ export default function NewProgram() {
               run(async () => {
                 let id = '';
                 await db.withTransactionAsync(async () => {
-                  id = await generateProgram(db, { weekdays, minutes, weeks, name: 'Programme du coach' });
+                  id = await generateProgram(db, { weekdays, minutes, weeks, name: t('Programme du coach', 'Coach program') });
                 });
                 router.replace(`/program/${id}`);
               })

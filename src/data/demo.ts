@@ -3,12 +3,13 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { finishWorkout, getWorkout, logSet, startWorkout } from './workouts';
+import { t as tr } from '@/i18n';
 
 export async function generateDemoHistory(db: SQLiteDatabase, sessions = 20) {
   const routines = await db.getAllAsync<{ id: string }>(
     'select r.id from routines r where r.is_archived = 0 and exists (select 1 from routine_items i where i.routine_id = r.id) limit 3',
   );
-  if (!routines.length) throw new Error('Crée d’abord une routine avec des exercices.');
+  if (!routines.length) throw new Error(tr('Crée d’abord une routine avec des exercices.', 'Create a routine with exercises first.'));
   const day = 86400000;
   for (let k = sessions; k >= 1; k--) {
     const routineId = routines[k % routines.length].id;

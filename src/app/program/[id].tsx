@@ -7,22 +7,24 @@ import { deleteProgram, getProgram, setProgramStatus } from '@/data/builder';
 import { useDb, useLoad } from '@/data/hooks';
 import { getRoutineWithItems } from '@/data/programs';
 import { itemSummary } from '@/data/routines';
-import { formatDay, localDate, WEEKDAY_LONG } from '@/data/util';
+import { formatDay, localDate, weekdayLong } from '@/data/util';
 import { startWorkout } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
 import { Button, Card, programColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
   return new Promise((resolve) =>
     Alert.alert(title, body, [
-      { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+      { text: t('Annuler', 'Cancel'), style: 'cancel', onPress: () => resolve(false) },
       { text: ok, style: 'destructive', onPress: () => resolve(true) },
     ]),
   );
 }
 
-const STATUS: Record<string, string> = { active: 'Actif', paused: 'En pause', draft: 'Brouillon', done: 'Terminé', archived: 'Archivé' };
+const STATUS = (s: string) =>
+  ({ active: t('Actif', 'Active'), paused: t('En pause', 'Paused'), draft: t('Brouillon', 'Draft'), done: t('Terminé', 'Finished'), archived: t('Archivé', 'Archived') })[s] ?? s;
 
 export default function ProgramDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -67,23 +69,25 @@ export default function ProgramDetail() {
           <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: color }} />
           <View style={{ flex: 1, gap: space[1] }}>
             <Text variant="xs" color={j.status === 'active' ? 'accentStrong' : 'textMuted'}>
-              {STATUS[j.status]}
-              {j.start_date && j.status === 'active' ? ` · depuis le ${formatDay(j.start_date)}` : ''}
+              {STATUS(j.status)}
+              {j.start_date && j.status === 'active' ? ` · ${t('depuis le', 'since')} ${formatDay(j.start_date)}` : ''}
             </Text>
             <Text variant="xl">{j.name}</Text>
             {j.description ? <Text color="textMuted">{j.description}</Text> : null}
             <Text variant="sm" color="textMuted">
-              {j.duration_weeks ? `${j.duration_weeks} semaines` : 'Sans fin'} · {j.deload_every_weeks ? `décharge toutes les ${j.deload_every_weeks} semaines` : 'pas de décharge'} · {data.done} séance{data.done > 1 ? 's' : ''} faite{data.done > 1 ? 's' : ''}
+              {j.duration_weeks ? t(`${j.duration_weeks} semaines`, `${j.duration_weeks} weeks`) : t('Sans fin', 'Open-ended')} ·{' '}
+              {j.deload_every_weeks ? t(`décharge toutes les ${j.deload_every_weeks} semaines`, `deload every ${j.deload_every_weeks} weeks`) : t('pas de décharge', 'no deload')} ·{' '}
+              {t(`${data.done} séance${data.done > 1 ? 's' : ''} faite${data.done > 1 ? 's' : ''}`, `${data.done} session${data.done > 1 ? 's' : ''} done`)}
             </Text>
           </View>
         </Row>
         <Row wrap>
           {j.status === 'active' ? (
-            <Button label="Mettre en pause" size="sm" variant="secondary" icon={<Pause color={colors.text} size={16} />} onPress={() => status('paused')} />
+            <Button label={t('Mettre en pause', 'Pause')} size="sm" variant="secondary" icon={<Pause color={colors.text} size={16} />} onPress={() => status('paused')} />
           ) : (
-            <Button label="Activer" size="sm" icon={<Play color={colors.onAccent} size={16} />} onPress={() => status('active')} />
+            <Button label={t('Activer', 'Activate')} size="sm" icon={<Play color={colors.onAccent} size={16} />} onPress={() => status('active')} />
           )}
-          <Button label="Modifier" size="sm" variant="secondary" icon={<Pencil color={colors.text} size={16} />} onPress={() => router.push(`/program/edit/${id}`)} />
+          <Button label={t('Modifier', 'Edit')} size="sm" variant="secondary" icon={<Pencil color={colors.text} size={16} />} onPress={() => router.push(`/program/edit/${id}`)} />
         </Row>
         {error ? (
           <Text variant="sm" color="danger" live>
@@ -92,24 +96,24 @@ export default function ProgramDetail() {
         ) : null}
       </Card>
 
-      <SectionTitle>Semaine type</SectionTitle>
+      <SectionTitle>{t('Semaine type', 'Typical week')}</SectionTitle>
       <Card>
         {[1, 2, 3, 4, 5, 6, 7].map((d) => {
           const names = data.slots.filter((s) => s.day_key === d).map((s) => s.routine_name);
           return (
             <Row key={d} style={{ justifyContent: 'space-between', paddingVertical: 2 }}>
               <Text weight={names.length ? '600' : '400'} color={names.length ? 'text' : 'textMuted'}>
-                {WEEKDAY_LONG[d - 1]}
+                {weekdayLong()[d - 1]}
               </Text>
               <Text color={names.length ? 'text' : 'textMuted'} numberOfLines={1} style={{ flex: 1, textAlign: 'right', marginLeft: space[3] }}>
-                {names.length ? names.join(' + ') : 'Repos'}
+                {names.length ? names.join(' + ') : t('Repos', 'Rest')}
               </Text>
             </Row>
           );
         })}
       </Card>
 
-      <SectionTitle>Routines</SectionTitle>
+      <SectionTitle>{t('Routines', 'Routines')}</SectionTitle>
       {data.routines.map(({ routine, items }) =>
         routine ? (
           <Card key={routine.id}>
@@ -131,12 +135,12 @@ export default function ProgramDetail() {
                 </Text>
               </View>
             ))}
-            {!items.length ? <Text color="textMuted">Routine vide : ajoute des exercices.</Text> : null}
+            {!items.length ? <Text color="textMuted">{t('Routine vide : ajoute des exercices.', 'Empty routine: add exercises.')}</Text> : null}
             <Row wrap>
-              <Button label="Modifier" size="sm" variant="secondary" icon={<Pencil color={colors.text} size={16} />} onPress={() => router.push(`/routine/${routine.id}`)} />
+              <Button label={t('Modifier', 'Edit')} size="sm" variant="secondary" icon={<Pencil color={colors.text} size={16} />} onPress={() => router.push(`/routine/${routine.id}`)} />
               {items.length ? (
                 <Button
-                  label="Faire cette routine"
+                  label={t('Faire cette routine', 'Do this routine')}
                   size="sm"
                   variant="secondary"
                   icon={<Play color={colors.text} size={16} />}
@@ -147,9 +151,9 @@ export default function ProgramDetail() {
           </Card>
         ) : null,
       )}
-      {!data.routines.length ? <Text color="textMuted">Aucune routine. Touche « Modifier » pour en placer sur tes jours.</Text> : null}
+      {!data.routines.length ? <Text color="textMuted">{t('Aucune routine. Touche « Modifier » pour en placer sur tes jours.', 'No routine. Tap “Edit” to place some on your days.')}</Text> : null}
 
-      {data.upcoming.length ? <SectionTitle>Prochaines séances</SectionTitle> : null}
+      {data.upcoming.length ? <SectionTitle>{t('Prochaines séances', 'Upcoming sessions')}</SectionTitle> : null}
       {data.upcoming.map((p) => (
         <Row key={p.id} style={{ justifyContent: 'space-between' }}>
           <Text>{formatDay(p.scheduled_on)}</Text>
@@ -158,13 +162,13 @@ export default function ProgramDetail() {
       ))}
 
       <Button
-        label="Supprimer le programme"
+        label={t('Supprimer le programme', 'Delete the program')}
         variant="ghost"
         size="sm"
         icon={<Trash2 color={colors.accent} size={16} />}
         style={{ marginTop: space[5], alignSelf: 'flex-start' }}
         onPress={async () => {
-          if (!(await confirm('Supprimer ce programme ?', 'Les routines et l’historique des séances sont conservés.', 'Supprimer'))) return;
+          if (!(await confirm(t('Supprimer ce programme ?', 'Delete this program?'), t('Les routines et l’historique des séances sont conservés.', 'Routines and workout history are kept.'), t('Supprimer', 'Delete')))) return;
           await deleteProgram(db, id);
           router.back();
         }}

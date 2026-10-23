@@ -6,6 +6,7 @@ import Svg, { Circle, G, Line, Path, Polyline, Rect } from 'react-native-svg';
 import { radius, useTheme } from '@/theme/theme';
 import { FALLBACK, FIGURES } from './figures/poses';
 import { fit, FLOOR, H, L, lerp, solve, W, type Figure, type P, type Prop, type Solved } from './figures/rig';
+import { t as tr } from '@/i18n';
 
 const STROKE = 5.5;
 const FAR = -200; // off the top of the box: straps, walls and poles run out of view
@@ -188,7 +189,7 @@ export function ExerciseFigure({
   const frame = { width: size, borderRadius: radius.md, backgroundColor: colors.surface2, overflow: 'hidden' as const };
   if (!moving) {
     return (
-      <View accessible accessibilityRole="image" accessibilityLabel={label ?? 'Illustration de l’exercice'} style={frame}>
+      <View accessible accessibilityRole="image" accessibilityLabel={label ?? tr('Illustration de l’exercice', 'Exercise illustration')} style={frame}>
         {drawing}
       </View>
     );
@@ -196,7 +197,7 @@ export function ExerciseFigure({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={paused ? 'Relancer l’animation' : 'Mettre l’animation en pause'}
+      accessibilityLabel={paused ? tr('Relancer l’animation', 'Play the animation') : tr('Mettre l’animation en pause', 'Pause the animation')}
       accessibilityHint={label}
       onPress={() => setPaused(!paused)}
       style={frame}>

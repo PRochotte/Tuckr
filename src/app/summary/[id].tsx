@@ -7,8 +7,9 @@ import { recallSummary } from '@/data/summaryCache';
 import { space, useTheme } from '@/theme/theme';
 import { HarderOffer } from '@/ui/HarderOffer';
 import { Button, Card, Row, Screen, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
-const unitText = (u: string) => (u === 'seconds' ? 's' : u === 'reps' ? 'rép.' : u);
+const unitText = (u: string) => (u === 'seconds' ? 's' : u === 'reps' ? t('rép.', 'reps') : u);
 
 export default function SummaryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,13 +29,14 @@ export default function SummaryScreen() {
     <Screen edges={['bottom']}>
       <Card tone="accent" style={{ alignItems: 'center', paddingVertical: space[6] }}>
         <Text variant="sm" color="accentStrong">
-          Séance terminée
+          {t('Séance terminée', 'Workout finished')}
         </Text>
         <Text variant="2xl" center>
           {data?.routine_name ?? ''}
         </Text>
         <Text color="textMuted">
-          {data?.sets ?? 0} séries{minutes ? ` · ${minutes} min` : ''} · +{data?.xp_earned ?? summary?.xp ?? 0} XP
+          {data?.sets ?? 0} {t('séries', 'sets')}
+          {minutes ? ` · ${minutes} min` : ''} · +{data?.xp_earned ?? summary?.xp ?? 0} XP
         </Text>
       </Card>
 
@@ -44,7 +46,7 @@ export default function SummaryScreen() {
             <Trophy color={colors.success} size={22} />
             <View style={{ flex: 1 }}>
               <Text weight="700">
-                Palier {u.tier} débloqué · {u.trackName}
+                {t(`Palier ${u.tier} débloqué`, `Tier ${u.tier} unlocked`)} · {u.trackName}
               </Text>
               <Text color="textMuted">{u.tierName}</Text>
             </View>
@@ -69,7 +71,7 @@ export default function SummaryScreen() {
         <Card>
           <Row>
             <TrendingUp color={colors.accent} size={20} />
-            <Text weight="700">Objectifs ajustés pour la prochaine fois</Text>
+            <Text weight="700">{t('Objectifs ajustés pour la prochaine fois', 'Targets adjusted for next time')}</Text>
           </Row>
           {summary.progressed.map((p, i) => (
             <Text key={i} color="textMuted">
@@ -81,11 +83,12 @@ export default function SummaryScreen() {
 
       {summary?.atTop.length ? (
         <Card>
-          <Text weight="700">Haut de la fourchette atteint</Text>
+          <Text weight="700">{t('Haut de la fourchette atteint', 'Top of the range reached')}</Text>
           {summary.atTop.map((a, i) => (
             <Text key={i} color="textMuted">
-              {a.name} : encore une séance à {a.target} {unitText(a.unit)}{' '}
-              {a.weighted ? 'pour passer à la charge suivante.' : 'pour le maîtriser et débloquer la suite.'}
+              {a.weighted
+                ? t(`${a.name} : encore une séance à ${a.target} ${unitText(a.unit)} pour passer à la charge suivante.`, `${a.name}: one more session at ${a.target} ${unitText(a.unit)} to move to the next load.`)
+                : t(`${a.name} : encore une séance à ${a.target} ${unitText(a.unit)} pour le maîtriser et débloquer la suite.`, `${a.name}: one more session at ${a.target} ${unitText(a.unit)} to master it and unlock the next step.`)}
             </Text>
           ))}
         </Card>
@@ -93,11 +96,11 @@ export default function SummaryScreen() {
 
       {summary && !summary.progressed.length && !summary.mastered.length && !summary.atTop.length ? (
         <Card>
-          <Text color="textMuted">Objectifs inchangés : il faut réussir toutes les séries pour monter d’un cran.</Text>
+          <Text color="textMuted">{t('Objectifs inchangés : il faut réussir toutes les séries pour monter d’un cran.', 'Targets unchanged: every set has to hit the target to move up a step.')}</Text>
         </Card>
       ) : null}
 
-      <Button label="Retour à l’accueil" size="lg" onPress={() => router.replace('/')} />
+      <Button label={t('Retour à l’accueil', 'Back to home')} size="lg" onPress={() => router.replace('/')} />
     </Screen>
   );
 }

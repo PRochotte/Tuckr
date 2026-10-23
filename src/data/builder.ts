@@ -3,9 +3,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { materialize } from './programs';
-import { createRoutineFromTemplate, PROGRAM_TEMPLATES } from './routines';
+import { createRoutineFromTemplate, programTemplates } from './routines';
 import type { Journey } from './types';
 import { localDate, nowIso, uuid } from './util';
+import { t as tr } from '@/i18n';
 
 export async function createCustomProgram(db: SQLiteDatabase, name: string, color = 'blue') {
   const id = uuid();
@@ -40,7 +41,7 @@ export type ProgramSettings = {
 
 export async function saveProgramSettings(db: SQLiteDatabase, id: string, s: ProgramSettings) {
   const name = s.name.trim();
-  if (!name) throw new Error('Donne un nom au programme.');
+  if (!name) throw new Error(tr('Donne un nom au programme.', 'Give the program a name.'));
   await db.runAsync(
     'update journeys set name = ?, color = ?, duration_weeks = ?, deload_every_weeks = ?, description = ?, updated_at = ? where id = ?',
     name, s.color, s.duration_weeks, s.deload_every_weeks, s.description ?? null, nowIso(), id,
@@ -84,7 +85,7 @@ export async function copyDay(db: SQLiteDatabase, programId: string, from: numbe
 
 export async function setProgramStatus(db: SQLiteDatabase, id: string, status: 'active' | 'paused') {
   const slots = await db.getFirstAsync<{ n: number }>('select count(*) as n from journey_slots where journey_id = ?', id);
-  if (status === 'active' && !(slots?.n ?? 0)) throw new Error('Ajoute au moins une routine sur un jour avant d’activer le programme.');
+  if (status === 'active' && !(slots?.n ?? 0)) throw new Error(tr('Ajoute au moins une routine sur un jour avant d’activer le programme.', 'Add at least one routine on a day before activating the program.'));
   const j = await db.getFirstAsync<{ start_date: string | null; status: string }>('select start_date, status from journeys where id = ?', id);
   // a program started fresh begins today; a paused one keeps its start so week numbers (and deloads) stay right
   const start = status === 'active' && (!j?.start_date || j.status === 'draft') ? localDate() : j?.start_date ?? null;
@@ -99,8 +100,8 @@ export async function deleteProgram(db: SQLiteDatabase, id: string) {
 }
 
 export async function createProgramFromTemplate(db: SQLiteDatabase, key: string) {
-  const tpl = PROGRAM_TEMPLATES.find((t) => t.key === key);
-  if (!tpl) throw new Error('Modèle inconnu');
+  const tpl = programTemplates().find((t) => t.key === key);
+  if (!tpl) throw new Error(tr('Modèle inconnu', 'Unknown template'));
   let programId = '';
   let swapped = 0;
   await db.withTransactionAsync(async () => {

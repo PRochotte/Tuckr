@@ -4,6 +4,7 @@ import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
 import { getRoutineWithItems } from './programs';
 import type { RoutineItem } from './types';
 import { daysBetween, localDate, nowIso, uuid } from './util';
+import { t as tr } from '@/i18n';
 
 export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
 // load_kg: added weight (> 0) or assistance (< 0) actually used for the set
@@ -20,7 +21,7 @@ export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string
   const id = uuid();
   await db.runAsync(
     "insert into workout_sessions (id, planned_session_id, routine_id, routine_name, started_at, status) values (?, ?, ?, ?, ?, 'in_progress')",
-    id, opts.plannedSessionId ?? null, opts.routineId, routine?.name ?? 'Séance', nowIso(),
+    id, opts.plannedSessionId ?? null, opts.routineId, routine?.name ?? tr('Séance', 'Workout'), nowIso(),
   );
   return id;
 }
@@ -94,7 +95,7 @@ export type Summary = {
 // One transaction: closes the session, applies progression, records PRs, XP and coach tiers.
 export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Promise<Summary> {
   const data = await getWorkout(db, sessionId);
-  if (!data) throw new Error('Séance introuvable');
+  if (!data) throw new Error(tr('Séance introuvable', 'Workout not found'));
   const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], atTop: [], mastered: [], unlocks: [] };
 
   await db.withTransactionAsync(async () => {
@@ -148,7 +149,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
             usedLoad = weighted ? before + 2.5 : Math.max(0, before - 2.5);
             next = item.target_min;
             success = 0;
-            summary.progressed.push({ name: item.exercise_name, from: before, to: usedLoad, unit: weighted ? 'kg' : 'kg d’aide' });
+            summary.progressed.push({ name: item.exercise_name, from: before, to: usedLoad, unit: weighted ? 'kg' : tr('kg d’aide', 'kg of assistance') });
             loadStepped = true;
           } else if (success >= 2) mastered = true;
         }
@@ -184,11 +185,11 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
         await addMessage(db, {
           kind: 'congrats',
           rule: `mastered:${item.exercise_id}:${item.target_max}`,
-          title: `${item.exercise_name} : maîtrisé`,
+          title: tr(`${item.exercise_name} : maîtrisé`, `${item.exercise_name}: mastered`),
           body: harder
-            ? `Haut de la fourchette deux séances de suite. Passer à « ${harder.name} » ou continuer à monter ?`
-            : 'Haut de la fourchette deux séances de suite. Tu peux monter la fourchette.',
-          action: { label: 'Voir l’exercice', route: `/exercise/${item.exercise_id}`, offer: item.exercise_id },
+            ? tr(`Haut de la fourchette deux séances de suite. Passer à « ${harder.name} » ou continuer à monter ?`, `Top of the range two sessions in a row. Switch to “${harder.name}” or keep going up?`)
+            : tr('Haut de la fourchette deux séances de suite. Tu peux monter la fourchette.', 'Top of the range two sessions in a row. You can raise the range.'),
+          action: { label: tr('Voir l’exercice', 'See the exercise'), route: `/exercise/${item.exercise_id}`, offer: item.exercise_id },
         });
       }
 
@@ -211,7 +212,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
           );
           if (prevKg?.v == null || kg > prevKg.v) {
             await db.runAsync("insert into personal_records (id, exercise_id, metric, value, achieved_at) values (?, ?, 'load_kg', ?, ?)", uuid(), item.exercise_id, kg, t);
-            if (prevKg?.v != null) summary.prs.push({ name: `${item.exercise_name} lesté`, value: kg, unit: 'kg' });
+            if (prevKg?.v != null) summary.prs.push({ name: tr(`${item.exercise_name} lesté`, `Weighted ${item.exercise_name}`), value: kg, unit: 'kg' });
           }
         }
       }
@@ -236,8 +237,8 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       await addMessage(db, {
         kind: 'congrats',
         rule: `pr:${sessionId}`,
-        title: summary.prs.length > 1 ? `${summary.prs.length} nouveaux records` : 'Nouveau record',
-        body: summary.prs.map((r) => `${r.name} : ${r.value} ${r.unit === 'seconds' ? 's' : 'rép.'}`).join(' · '),
+        title: summary.prs.length > 1 ? tr(`${summary.prs.length} nouveaux records`, `${summary.prs.length} new records`) : tr('Nouveau record', 'New record'),
+        body: summary.prs.map((r) => `${r.name} : ${r.value} ${r.unit === 'seconds' ? 's' : r.unit === 'kg' ? 'kg' : tr('rép.', 'reps')}`).join(' · '),
       });
     }
   });

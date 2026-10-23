@@ -5,10 +5,11 @@ import { Alert, View } from 'react-native';
 
 import { addSlot } from '@/data/builder';
 import { useDb, useLoad } from '@/data/hooks';
-import { createRoutineFromTemplate, listRoutines, newRoutine, ROUTINE_TEMPLATES } from '@/data/routines';
-import { WEEKDAY_LONG } from '@/data/util';
+import { createRoutineFromTemplate, listRoutines, newRoutine, routineTemplates } from '@/data/routines';
+import { weekdayLong } from '@/data/util';
 import { useTheme } from '@/theme/theme';
 import { Button, Card, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 // Picks the routine for one day of a program: an existing one, a new empty one, or a template.
 export default function ChooseRoutine() {
@@ -27,28 +28,28 @@ export default function ChooseRoutine() {
       else router.back();
     } catch (e) {
       setBusy(false);
-      Alert.alert('Erreur', (e as Error).message);
+      Alert.alert(t('Erreur', 'Error'), (e as Error).message);
     }
   }
 
   return (
     <Screen edges={['bottom']}>
-      <Stack.Screen options={{ title: `Routine du ${WEEKDAY_LONG[d - 1]?.toLowerCase() ?? ''}` }} />
+      <Stack.Screen options={{ title: t(`Routine du ${weekdayLong()[d - 1]?.toLowerCase() ?? ''}`, `${weekdayLong()[d - 1] ?? ''} routine`) }} />
       <Button
-        label="Nouvelle routine vide"
+        label={t('Nouvelle routine vide', 'New empty routine')}
         icon={<Plus color={colors.onAccent} size={18} />}
         loading={busy}
         onPress={async () => choose(await newRoutine(db), true)}
       />
 
-      {routines?.length ? <SectionTitle>Mes routines</SectionTitle> : null}
+      {routines?.length ? <SectionTitle>{t('Mes routines', 'My routines')}</SectionTitle> : null}
       {(routines ?? []).map((r) => (
-        <Card key={r.id} onPress={() => !busy && choose(r.id)} accessibilityLabel={`Choisir ${r.name}`}>
+        <Card key={r.id} onPress={() => !busy && choose(r.id)} accessibilityLabel={`${t('Choisir', 'Choose')} ${r.name}`}>
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <Text weight="700">{r.name}</Text>
               <Text variant="sm" color="textMuted">
-                {r.items} exercice{r.items > 1 ? 's' : ''}
+                {r.items} {t('exercice', 'exercise')}{r.items > 1 ? 's' : ''}
                 {r.est_minutes ? ` · ~${r.est_minutes} min` : ''}
               </Text>
             </View>
@@ -57,22 +58,22 @@ export default function ChooseRoutine() {
         </Card>
       ))}
 
-      <SectionTitle>À partir d’un modèle</SectionTitle>
+      <SectionTitle>{t('À partir d’un modèle', 'From a template')}</SectionTitle>
       <Text variant="sm" color="textMuted">
-        Crée une nouvelle routine modifiable, adaptée à ton matériel.
+        {t('Crée une nouvelle routine modifiable, adaptée à ton matériel.', 'Creates a new editable routine, adapted to your equipment.')}
       </Text>
-      {ROUTINE_TEMPLATES.map((t) => (
+      {routineTemplates().map((tpl) => (
         <Card
-          key={t.key}
-          accessibilityLabel={`Modèle ${t.name}`}
+          key={tpl.key}
+          accessibilityLabel={`${t('Modèle', 'Template')} ${tpl.name}`}
           onPress={async () => {
             if (busy) return;
-            const { id } = await createRoutineFromTemplate(db, t.key);
+            const { id } = await createRoutineFromTemplate(db, tpl.key);
             choose(id);
           }}>
-          <Text weight="700">{t.name}</Text>
+          <Text weight="700">{tpl.name}</Text>
           <Text variant="sm" color="textMuted">
-            {t.description} · {t.items.length} exercices
+            {tpl.description} · {tpl.items.length} {t('exercices', 'exercises')}
           </Text>
         </Card>
       ))}

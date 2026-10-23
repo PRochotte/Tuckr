@@ -5,6 +5,7 @@ import { CalendarDays, ChartLine, Dumbbell, House, Settings } from 'lucide-react
 import { useProfile } from '@/data/hooks';
 import { layout, useTheme } from '@/theme/theme';
 import { Loading } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 export default function TabLayout() {
   const { colors } = useTheme();
@@ -22,11 +23,11 @@ export default function TabLayout() {
         tabBarLabelStyle: { fontSize: 12, fontWeight: '500' },
         sceneStyle: { backgroundColor: colors.bg },
       }}>
-      <Tabs.Screen name="index" options={{ title: 'Aujourd’hui', tabBarIcon: ({ color }) => <House color={color} size={24} /> }} />
-      <Tabs.Screen name="programs" options={{ title: 'Plans', tabBarIcon: ({ color }) => <CalendarDays color={color} size={24} /> }} />
-      <Tabs.Screen name="library" options={{ title: 'Exercices', tabBarIcon: ({ color }) => <Dumbbell color={color} size={24} /> }} />
-      <Tabs.Screen name="progress" options={{ title: 'Progrès', tabBarIcon: ({ color }) => <ChartLine color={color} size={24} /> }} />
-      <Tabs.Screen name="settings" options={{ title: 'Réglages', tabBarIcon: ({ color }) => <Settings color={color} size={24} /> }} />
+      <Tabs.Screen name="index" options={{ title: t('Aujourd’hui', 'Today'), tabBarIcon: ({ color }) => <House color={color} size={24} /> }} />
+      <Tabs.Screen name="programs" options={{ title: t('Plans', 'Plans'), tabBarIcon: ({ color }) => <CalendarDays color={color} size={24} /> }} />
+      <Tabs.Screen name="library" options={{ title: t('Exercices', 'Exercises'), tabBarIcon: ({ color }) => <Dumbbell color={color} size={24} /> }} />
+      <Tabs.Screen name="progress" options={{ title: t('Progrès', 'Progress'), tabBarIcon: ({ color }) => <ChartLine color={color} size={24} /> }} />
+      <Tabs.Screen name="settings" options={{ title: t('Réglages', 'Settings'), tabBarIcon: ({ color }) => <Settings color={color} size={24} /> }} />
     </Tabs>
   );
 }

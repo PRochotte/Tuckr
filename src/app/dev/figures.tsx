@@ -7,6 +7,7 @@ import { space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { FIGURES } from '@/ui/figures/poses';
 import { Chip, Row, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 export default function FigureGallery() {
   const { colors } = useTheme();
@@ -17,8 +18,8 @@ export default function FigureGallery() {
   const size = only ? 180 : 88;
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ padding: space[2], gap: space[2] }}>
-      <Stack.Screen options={{ title: 'Illustrations' }} />
-      <Chip label="Animer" selected={moving} onPress={() => setMoving(!moving)} />
+      <Stack.Screen options={{ title: t('Illustrations', 'Illustrations') }} />
+      <Chip label={t('Animer', 'Animate')} selected={moving} onPress={() => setMoving(!moving)} />
       <Row wrap gap={2}>
         {slugs.filter((s) => FIGURES[s]).map((slug) => (
           <View key={slug} style={{ gap: 2 }}>

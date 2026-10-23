@@ -5,11 +5,12 @@ import { View } from 'react-native';
 import { getMessages, getTrackStates } from '@/coach/engine';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { upcomingSessions } from '@/data/programs';
-import { addDays, formatDay, levelForXp, localDate, weekday, WEEKDAY_SHORT } from '@/data/util';
+import { addDays, formatDay, levelForXp, localDate, weekday, weekdayShort } from '@/data/util';
 import { startWorkout, weekStats } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
 import { CoachCard } from '@/ui/CoachCard';
 import { Button, Card, EmptyState, ProgressBar, programColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
 export default function Today() {
   const db = useDb();
@@ -44,19 +45,19 @@ export default function Today() {
             {formatDay(today)}
           </Text>
           <Text variant="2xl" header>
-            {profile?.display_name ? `Salut ${profile.display_name}` : 'Aujourd’hui'}
+            {profile?.display_name ? t(`Salut ${profile.display_name}`, `Hi ${profile.display_name}`) : t('Aujourd’hui', 'Today')}
           </Text>
         </View>
-        <View accessibilityLabel={`Niveau ${lvl.level}`} style={{ alignItems: 'center', backgroundColor: colors.accentSoft, borderRadius: radius.lg, padding: space[2], minWidth: 64 }}>
+        <View accessibilityLabel={t(`Niveau ${lvl.level}`, `Level ${lvl.level}`)} style={{ alignItems: 'center', backgroundColor: colors.accentSoft, borderRadius: radius.lg, padding: space[2], minWidth: 64 }}>
           <Text variant="xs" color="accentStrong">
-            Niveau
+            {t('Niveau', 'Level')}
           </Text>
           <Text variant="xl" color="accentStrong">
             {lvl.level}
           </Text>
         </View>
       </Row>
-      <ProgressBar value={lvl.into / lvl.span} label={`${lvl.into} XP sur ${lvl.span} avant le niveau suivant`} />
+      <ProgressBar value={lvl.into / lvl.span} label={t(`${lvl.into} XP sur ${lvl.span} avant le niveau suivant`, `${lvl.into} of ${lvl.span} XP to the next level`)} />
 
       {/* week strip */}
       <Row gap={1}>
@@ -66,7 +67,7 @@ export default function Today() {
           return (
             <View
               key={d}
-              accessibilityLabel={`${formatDay(d)}${day.length ? `, ${day.map((s) => s.routine_name).join(', ')}` : ', repos'}`}
+              accessibilityLabel={`${formatDay(d)}${day.length ? `, ${day.map((s) => s.routine_name).join(', ')}` : t(', repos', ', rest')}`}
               style={{
                 flex: 1,
                 paddingVertical: space[2],
@@ -76,7 +77,7 @@ export default function Today() {
                 backgroundColor: isT ? colors.accent : colors.surface,
               }}>
               <Text variant="xs" color={isT ? 'onAccent' : 'textMuted'}>
-                {WEEKDAY_SHORT[weekday(d) - 1]}
+                {weekdayShort()[weekday(d) - 1]}
               </Text>
               <Text weight="700" color={isT ? 'onAccent' : 'text'}>
                 {Number(d.slice(8))}
@@ -96,8 +97,8 @@ export default function Today() {
 
       {data?.open ? (
         <Card tone="accent">
-          <Text weight="700">Séance en cours : {data.open.routine_name}</Text>
-          <Button label="Reprendre" onPress={() => router.push(`/workout/${data.open!.id}`)} icon={<Play color={colors.onAccent} size={18} />} />
+          <Text weight="700">{t('Séance en cours', 'Workout in progress')} : {data.open.routine_name}</Text>
+          <Button label={t('Reprendre', 'Resume')} onPress={() => router.push(`/workout/${data.open!.id}`)} icon={<Play color={colors.onAccent} size={18} />} />
         </Card>
       ) : null}
 
@@ -107,19 +108,21 @@ export default function Today() {
             <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: programColor(s.color, scheme) }} />
             <View style={{ flex: 1, gap: space[1] }}>
               <Text variant="sm" color="textMuted">
-                Aujourd’hui · {s.journey_name}
+                {t('Aujourd’hui', 'Today')} · {s.journey_name}
               </Text>
               <Text variant="xl">{s.routine_name}</Text>
-              <Text color="textMuted">Environ {s.est_minutes ?? 30} min</Text>
+              <Text color="textMuted">{t(`Environ ${s.est_minutes ?? 30} min`, `About ${s.est_minutes ?? 30} min`)}</Text>
             </View>
           </Row>
-          <Button label="Commencer" size="lg" onPress={() => start(s.routine_id, s.id)} icon={<Play color={colors.onAccent} size={20} />} />
+          <Button label={t('Commencer', 'Start')} size="lg" onPress={() => start(s.routine_id, s.id)} icon={<Play color={colors.onAccent} size={20} />} />
         </Card>
       ))}
       {todays.length && !todo.length ? (
         <Card tone="accent">
-          <Text weight="700">Séance{todays.length > 1 ? 's' : ''} du jour terminée{todays.length > 1 ? 's' : ''}</Text>
-          <Text color="textMuted">Récupère bien. {next ? `Prochaine : ${next.routine_name}, ${formatDay(next.scheduled_on)}.` : ''}</Text>
+          <Text weight="700">{todays.length > 1 ? t('Séances du jour terminées', 'Today’s sessions done') : t('Séance du jour terminée', 'Today’s session done')}</Text>
+          <Text color="textMuted">
+            {t('Récupère bien.', 'Recover well.')} {next ? t(`Prochaine : ${next.routine_name}, ${formatDay(next.scheduled_on)}.`, `Next: ${next.routine_name}, ${formatDay(next.scheduled_on)}.`) : ''}
+          </Text>
         </Card>
       ) : null}
       {!data || todo.length || todays.length ? null : next ? (
@@ -128,50 +131,50 @@ export default function Today() {
             <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: programColor(next.color, scheme) }} />
             <View style={{ flex: 1, gap: space[1] }}>
               <Text variant="sm" color="textMuted">
-                Repos aujourd’hui · prochaine séance {formatDay(next.scheduled_on)}
+                {t('Repos aujourd’hui · prochaine séance', 'Rest day · next session')} {formatDay(next.scheduled_on)}
               </Text>
               <Text variant="xl">{next.routine_name}</Text>
               <Text color="textMuted">
-                {next.journey_name} · environ {next.est_minutes ?? 30} min
+                {next.journey_name} · {t(`environ ${next.est_minutes ?? 30} min`, `about ${next.est_minutes ?? 30} min`)}
               </Text>
             </View>
           </Row>
-          <Button label="La faire maintenant" variant="secondary" onPress={() => start(next.routine_id, next.id)} icon={<Play color={colors.text} size={18} />} />
+          <Button label={t('La faire maintenant', 'Do it now')} variant="secondary" onPress={() => start(next.routine_id, next.id)} icon={<Play color={colors.text} size={18} />} />
         </Card>
       ) : (
         <EmptyState
-          title="Aucune séance prévue"
-          body="Crée ou active un programme pour remplir ta semaine."
-          action={<Button label="Voir les programmes" onPress={() => router.push('/programs')} />}
+          title={t('Aucune séance prévue', 'No session planned')}
+          body={t('Crée ou active un programme pour remplir ta semaine.', 'Create or activate a program to fill your week.')}
+          action={<Button label={t('Voir les programmes', 'See programs')} onPress={() => router.push('/programs')} />}
         />
       )}
 
       <Card>
         <Row>
           <Flame color={colors.warning} size={20} />
-          <Text weight="600">7 derniers jours</Text>
+          <Text weight="600">{t('7 derniers jours', 'Last 7 days')}</Text>
         </Row>
         <Text color="textMuted">
-          {data?.week?.sessions ?? 0} séance{(data?.week?.sessions ?? 0) > 1 ? 's' : ''} · {data?.week?.sets ?? 0} séries
+          {data?.week?.sessions ?? 0} {(data?.week?.sessions ?? 0) > 1 ? t('séances', 'sessions') : t('séance', 'session')} · {data?.week?.sets ?? 0} {t('séries', 'sets')}
         </Text>
       </Card>
 
       <SectionTitle
-        action={<Button label="Tout voir" variant="ghost" size="sm" onPress={() => router.push('/coach')} icon={<ChevronRight color={colors.accent} size={16} />} />}>
+        action={<Button label={t('Tout voir', 'See all')} variant="ghost" size="sm" onPress={() => router.push('/coach')} icon={<ChevronRight color={colors.accent} size={16} />} />}>
         Coach
       </SectionTitle>
       {(data?.messages ?? []).slice(0, 3).map((m) => (
         <CoachCard key={m.id} message={m} onChange={reload} />
       ))}
-      {(data?.tracks ?? []).slice(0, 5).map((t) => (
-        <Card key={t.track_id} onPress={() => router.push('/coach')} accessibilityLabel={`${t.name}, palier ${t.current_tier} sur ${t.max_tier}`}>
+      {(data?.tracks ?? []).slice(0, 5).map((tk) => (
+        <Card key={tk.track_id} onPress={() => router.push('/coach')} accessibilityLabel={t(`${tk.name}, palier ${tk.current_tier} sur ${tk.max_tier}`, `${tk.name}, tier ${tk.current_tier} of ${tk.max_tier}`)}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Text weight="600">{t.name}</Text>
+            <Text weight="600">{tk.name}</Text>
             <Text variant="sm" color="textMuted">
-              Palier {t.current_tier}/{t.max_tier} · {t.tier?.name}
+              {t('Palier', 'Tier')} {tk.current_tier}/{tk.max_tier} · {tk.tier?.name}
             </Text>
           </Row>
-          <ProgressBar value={t.progress} label={`Progression vers le palier suivant : ${Math.round(t.progress * 100)} %`} />
+          <ProgressBar value={tk.progress} label={t(`Progression vers le palier suivant : ${Math.round(tk.progress * 100)} %`, `Progress to the next tier: ${Math.round(tk.progress * 100)}%`)} />
         </Card>
       ))}
     </Screen>

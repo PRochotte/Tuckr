@@ -9,17 +9,19 @@ import type { Exercise } from '@/data/types';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Chip, DifficultyMeter, EmptyState, ListRow, Row, Screen, Text } from '@/ui/primitives';
+import { t } from '@/i18n';
 
-const CATEGORIES: { value: Exercise['category'] | null; label: string }[] = [
-  { value: null, label: 'Tout' },
-  { value: 'strength', label: 'Force' },
-  { value: 'flexibility', label: 'Souplesse' },
-  { value: 'balance', label: 'Équilibre' },
-  { value: 'cardio', label: 'Cardio' },
-  { value: 'skill', label: 'Figures' },
+const categories = (): { value: Exercise['category'] | null; label: string }[] => [
+  { value: null, label: t('Tout', 'All') },
+  { value: 'strength', label: t('Force', 'Strength') },
+  { value: 'flexibility', label: t('Souplesse', 'Flexibility') },
+  { value: 'balance', label: t('Équilibre', 'Balance') },
+  { value: 'cardio', label: t('Cardio', 'Cardio') },
+  { value: 'skill', label: t('Figures', 'Skills') },
 ];
 
 export default function Library() {
+  const CATEGORIES = categories();
   const { colors } = useTheme();
   const [text, setText] = useState('');
   const [category, setCategory] = useState<Exercise['category'] | null>(null);
@@ -40,8 +42,8 @@ export default function Library() {
         Exercices
       </Text>
       <ListRow
-        title="Arbres de progression"
-        subtitle="Front lever, planche, muscle-up… toutes les étapes"
+        title={t('Arbres de progression', 'Skill trees')}
+        subtitle={t('Front lever, planche, muscle-up… toutes les étapes', 'Front lever, planche, muscle-up… every step')}
         leading={<GitBranch color={colors.accent} size={22} />}
         trailing={<ChevronRight color={colors.textMuted} size={18} />}
         onPress={() => router.push('/trees')}
@@ -49,8 +51,8 @@ export default function Library() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], borderWidth: 1, borderColor: colors.borderInput, borderRadius: radius.md, paddingHorizontal: space[3], backgroundColor: colors.surface }}>
         <Search color={colors.textMuted} size={20} />
         <TextInput
-          accessibilityLabel="Rechercher un exercice"
-          placeholder="Rechercher un exercice"
+          accessibilityLabel={t('Rechercher un exercice', 'Search exercises')}
+          placeholder={t('Rechercher un exercice', 'Search exercises')}
           placeholderTextColor={colors.textMuted}
           value={text}
           onChangeText={setText}
@@ -61,7 +63,7 @@ export default function Library() {
         {CATEGORIES.map((c) => (
           <Chip key={c.label} label={c.label} selected={category === c.value} onPress={() => setCategory(c.value)} />
         ))}
-        <Chip label="Avec mon matériel" selected={onlyMine} onPress={() => setOnlyMine(!onlyMine)} />
+        <Chip label={t('Avec mon matériel', 'With my equipment')} selected={onlyMine} onPress={() => setOnlyMine(!onlyMine)} />
       </Row>
       <Row wrap>
         {(objectives ?? []).map((o) => (
@@ -69,17 +71,17 @@ export default function Library() {
         ))}
       </Row>
       <Text variant="sm" color="textMuted">
-        {data ? `${data.length} exercice${data.length > 1 ? 's' : ''}` : 'Chargement…'}
+        {data ? `${data.length} ${t('exercice', 'exercise')}${data.length > 1 ? 's' : ''}` : t('Chargement…', 'Loading…')}
       </Text>
       {data && data.length === 0 ? (
-        <EmptyState title="Aucun exercice trouvé" body="Essaie un autre mot ou retire un filtre." />
+        <EmptyState title={t('Aucun exercice trouvé', 'No exercise found')} body={t('Essaie un autre mot ou retire un filtre.', 'Try another word or remove a filter.')} />
       ) : (
         <View style={{ gap: space[2] }}>
           {(data ?? []).map((e) => (
             <ListRow
               key={e.id}
               title={e.name}
-              subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''}${e.mastery ? ` · maîtrise ${e.mastery}/5` : ''}`}
+              subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''}${e.mastery ? ` · ${t('maîtrise', 'mastery')} ${e.mastery}/5` : ''}`}
               leading={<ExerciseFigure exerciseId={e.id} category={e.category} size={52} />}
               trailing={
                 <Row>

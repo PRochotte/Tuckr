@@ -3,73 +3,74 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { createRoutine, defaultItem, estimateMinutes, makeDoable, type ItemDraft } from './programs';
 import type { Exercise, Routine, RoutineItem } from './types';
 import { nowIso, uuid } from './util';
+import { t as tr } from '@/i18n';
 
 // ---------- templates (generic splits, written for this app) ----------
 type T = [slug: string, sets: number, min: number, max: number, rest?: number];
 export type RoutineTemplate = { key: string; name: string; description: string; items: T[] };
 
-export const ROUTINE_TEMPLATES: RoutineTemplate[] = [
+export const routineTemplates = (): RoutineTemplate[] => [
   {
     key: 'push',
     name: 'Push',
-    description: 'Pectoraux, épaules, triceps',
+    description: tr('Pectoraux, épaules, triceps', 'Chest, shoulders, triceps'),
     items: [['push-up', 4, 8, 15], ['pike-push-up', 3, 6, 10], ['dip', 3, 6, 12], ['diamond-push-up', 3, 6, 12], ['plank', 3, 30, 60, 60]],
   },
   {
     key: 'pull',
     name: 'Pull',
-    description: 'Dos, biceps, avant-bras',
+    description: tr('Dos, biceps, avant-bras', 'Back, biceps, forearms'),
     items: [['pull-up', 4, 4, 10], ['australian-row', 3, 8, 15], ['chin-up', 3, 4, 10], ['scapular-pull', 3, 8, 12, 60], ['dead-hang', 2, 20, 45, 60]],
   },
   {
     key: 'legs',
-    name: 'Jambes',
-    description: 'Quadriceps, fessiers, mollets',
+    name: tr('Jambes', 'Legs'),
+    description: tr('Quadriceps, fessiers, mollets', 'Quads, glutes, calves'),
     items: [['squat', 4, 15, 25], ['bulgarian-split-squat', 3, 8, 12], ['glute-bridge', 3, 12, 20], ['lunge', 3, 10, 15], ['calf-raise', 3, 15, 25, 45]],
   },
   {
     key: 'upper',
-    name: 'Haut du corps',
-    description: 'Poussée et tirage en alternance',
+    name: tr('Haut du corps', 'Upper body'),
+    description: tr('Poussée et tirage en alternance', 'Push and pull in turn'),
     items: [['push-up', 3, 8, 15], ['australian-row', 3, 8, 15], ['pike-push-up', 3, 6, 10], ['pull-up', 3, 4, 10], ['bench-dip', 3, 10, 15]],
   },
   {
     key: 'full',
-    name: 'Corps complet',
-    description: 'Un peu de tout en une séance',
+    name: tr('Corps complet', 'Full body'),
+    description: tr('Un peu de tout en une séance', 'A bit of everything in one session'),
     items: [['squat', 3, 12, 20], ['push-up', 3, 8, 15], ['australian-row', 3, 8, 15], ['lunge', 3, 10, 14], ['plank', 3, 30, 60, 60]],
   },
   {
     key: 'core',
-    name: 'Gainage',
-    description: 'Abdos et stabilité',
+    name: tr('Gainage', 'Core'),
+    description: tr('Abdos et stabilité', 'Abs and stability'),
     items: [['dead-bug', 3, 10, 16, 45], ['plank', 3, 30, 60, 45], ['hollow-hold', 3, 15, 30, 45], ['knee-raise', 3, 8, 15, 60]],
   },
   {
     key: 'mobility',
-    name: 'Mobilité',
-    description: 'Séance douce, 15 minutes',
+    name: tr('Mobilité', 'Mobility'),
+    description: tr('Séance douce, 15 minutes', 'Gentle session, 15 minutes'),
     items: [['cat-cow', 2, 8, 12, 15], ['deep-squat-hold', 3, 30, 60, 20], ['pike-stretch', 3, 30, 45, 20], ['shoulder-dislocate', 2, 10, 15, 20], ['bridge', 3, 10, 20, 30]],
   },
   {
     key: 'hiit',
     name: 'Cardio HIIT',
-    description: 'Intervalles courts, gros effort',
+    description: tr('Intervalles courts, gros effort', 'Short intervals, hard effort'),
     items: [['jumping-jack', 4, 30, 45, 15], ['mountain-climber', 4, 20, 40, 20], ['burpee', 4, 8, 12, 30], ['jump-squat', 4, 10, 15, 30]],
   },
 ];
 
 // Program templates: routine templates on weekdays (1 = Monday).
-export const PROGRAM_TEMPLATES: { key: string; name: string; description: string; days: [number, string][]; color: string }[] = [
-  { key: 'ppl', name: 'Push / Pull / Jambes', description: '6 jours, chaque groupe deux fois par semaine', days: [[1, 'push'], [2, 'pull'], [3, 'legs'], [4, 'push'], [5, 'pull'], [6, 'legs']], color: 'blue' },
-  { key: 'ppl3', name: 'Push / Pull / Jambes léger', description: '3 jours, chaque groupe une fois', days: [[1, 'push'], [3, 'pull'], [5, 'legs']], color: 'purple' },
-  { key: 'upperlower', name: 'Haut / Bas', description: '4 jours en alternance', days: [[1, 'upper'], [2, 'legs'], [4, 'upper'], [5, 'legs']], color: 'green' },
-  { key: 'full3', name: 'Corps complet', description: '3 jours, idéal pour débuter', days: [[1, 'full'], [3, 'full'], [5, 'full']], color: 'orange' },
+export const programTemplates = (): { key: string; name: string; description: string; days: [number, string][]; color: string }[] => [
+  { key: 'ppl', name: tr('Push / Pull / Jambes', 'Push / Pull / Legs'), description: tr('6 jours, chaque groupe deux fois par semaine', '6 days, each group twice a week'), days: [[1, 'push'], [2, 'pull'], [3, 'legs'], [4, 'push'], [5, 'pull'], [6, 'legs']], color: 'blue' },
+  { key: 'ppl3', name: tr('Push / Pull / Jambes léger', 'Push / Pull / Legs light'), description: tr('3 jours, chaque groupe une fois', '3 days, each group once'), days: [[1, 'push'], [3, 'pull'], [5, 'legs']], color: 'purple' },
+  { key: 'upperlower', name: tr('Haut / Bas', 'Upper / Lower'), description: tr('4 jours en alternance', '4 days, alternating'), days: [[1, 'upper'], [2, 'legs'], [4, 'upper'], [5, 'legs']], color: 'green' },
+  { key: 'full3', name: tr('Corps complet', 'Full body'), description: tr('3 jours, idéal pour débuter', '3 days, ideal to start'), days: [[1, 'full'], [3, 'full'], [5, 'full']], color: 'orange' },
 ];
 
 export async function createRoutineFromTemplate(db: SQLiteDatabase, key: string, locationId: string | null = null): Promise<{ id: string; swapped: number }> {
-  const tpl = ROUTINE_TEMPLATES.find((t) => t.key === key);
-  if (!tpl) throw new Error('Modèle inconnu');
+  const tpl = routineTemplates().find((t) => t.key === key);
+  if (!tpl) throw new Error(tr('Modèle inconnu', 'Unknown template'));
   const { doable } = await makeDoable(db, locationId);
   const exRows = await db.getAllAsync<Exercise>('select * from exercises');
   const ex = new Map(exRows.map((e) => [e.id, e]));
@@ -116,13 +117,13 @@ export async function newRoutine(db: SQLiteDatabase, name = 'Nouvelle routine') 
 
 export async function renameRoutine(db: SQLiteDatabase, id: string, name: string, description?: string | null) {
   const n = name.trim();
-  if (!n) throw new Error('Le nom ne peut pas être vide');
+  if (!n) throw new Error(tr('Le nom ne peut pas être vide', 'The name cannot be empty'));
   await db.runAsync('update routines set name = ?, description = ?, updated_at = ? where id = ?', n, description ?? null, nowIso(), id);
 }
 
 export async function duplicateRoutine(db: SQLiteDatabase, id: string) {
   const r = await db.getFirstAsync<Routine>('select * from routines where id = ?', id);
-  if (!r) throw new Error('Routine introuvable');
+  if (!r) throw new Error(tr('Routine introuvable', 'Routine not found'));
   const items = await db.getAllAsync<RoutineItem>('select * from routine_items where routine_id = ? order by position', id);
   return createRoutine(db, `${r.name} (copie)`, 'custom', items.map(({ id: _i, routine_id: _r, position: _p, ...rest }) => rest), r.description ?? undefined);
 }
@@ -133,7 +134,7 @@ export async function deleteRoutine(db: SQLiteDatabase, id: string): Promise<'de
     'select distinct j.name from journey_slots s join journeys j on j.id = s.journey_id where s.routine_id = ?',
     id,
   );
-  if (used.length) throw new Error(`Cette routine est utilisée par : ${used.map((u) => u.name).join(', ')}. Retire-la d’abord de ces programmes.`);
+  if (used.length) throw new Error(tr(`Cette routine est utilisée par : ${used.map((u) => u.name).join(', ')}. Retire-la d’abord de ces programmes.`, `This routine is used by: ${used.map((u) => u.name).join(', ')}. Remove it from those programs first.`));
   const planned = await db.getFirstAsync<{ n: number }>('select count(*) as n from planned_sessions where routine_id = ?', id);
   if ((planned?.n ?? 0) > 0) {
     await db.runAsync('update routines set is_archived = 1, updated_at = ? where id = ?', nowIso(), id);
@@ -154,7 +155,7 @@ export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId:
   if (!e) throw new Error('Exercice introuvable');
   // one exercise once per routine: sets are logged per exercise, a duplicate would overwrite them
   const dup = await db.getFirstAsync<{ id: string }>('select id from routine_items where routine_id = ? and exercise_id = ?', routineId, exerciseId);
-  if (dup) throw new Error(`${e.name} est déjà dans cette routine : augmente plutôt ses séries.`);
+  if (dup) throw new Error(tr(`${e.name} est déjà dans cette routine : augmente plutôt ses séries.`, `${e.name} is already in this routine: add sets to it instead.`));
   const pos = (await db.getFirstAsync<{ p: number | null }>('select max(position) as p from routine_items where routine_id = ?', routineId))?.p ?? -1;
   const it = defaultItem(e);
   const id = uuid();
@@ -178,8 +179,8 @@ export function validateItem(f: ItemFields): string | null {
   if (f.sets_min < 1 || f.sets_max < f.sets_min) return 'Séries : le maximum doit être au moins égal au minimum.';
   if (f.target_min < 1 || f.target_max < f.target_min) return 'Objectif : le maximum doit être au moins égal au minimum.';
   if (f.sets_max > 20 || f.target_max > 999) return 'Valeur trop grande.';
-  if (f.rest_seconds < 0 || f.rest_seconds > 900) return 'Repos entre 0 et 900 secondes.';
-  if (f.resistance !== 'none' && f.resistance !== 'band' && (f.load_kg == null || f.load_kg <= 0)) return 'Indique la charge en kg.';
+  if (f.rest_seconds < 0 || f.rest_seconds > 900) return tr('Repos entre 0 et 900 secondes.', 'Rest between 0 and 900 seconds.');
+  if (f.resistance !== 'none' && f.resistance !== 'band' && (f.load_kg == null || f.load_kg <= 0)) return tr('Indique la charge en kg.', 'Enter the load in kg.');
   return null;
 }
 
@@ -236,18 +237,19 @@ export async function getItem(db: SQLiteDatabase, itemId: string) {
 
 export const SUPERSET_LABELS = ['A', 'B', 'C', 'D'];
 
-export const STYLE_LABEL: Record<RoutineItem['style'], string> = { normal: 'Normal', explosive: 'Explosif', pause: 'Pause en bas' };
+export const styleLabel = (s: RoutineItem['style']) =>
+  s === 'explosive' ? tr('Explosif', 'Explosive') : s === 'pause' ? tr('Pause en bas', 'Pause at the bottom') : tr('Normal', 'Normal');
 
 export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'unit' | 'rest_seconds' | 'resistance' | 'load_kg' | 'eccentric' | 'superset_group' | 'rpe_target'> & { style?: RoutineItem['style'] }) {
-  const u = it.unit === 'seconds' ? 's' : 'rép.';
+  const u = it.unit === 'seconds' ? 's' : tr('rép.', 'reps');
   const sets = it.sets_min === it.sets_max ? `${it.sets_max}` : `${it.sets_min}–${it.sets_max}`;
   const target = it.target_min === it.target_max ? `${it.target_max}` : `${it.target_min}–${it.target_max}`;
-  const parts = [`${sets} × ${target} ${u}`, `repos ${it.rest_seconds} s`];
+  const parts = [`${sets} × ${target} ${u}`, tr(`repos ${it.rest_seconds} s`, `rest ${it.rest_seconds} s`)];
   if (it.resistance === 'weight' && it.load_kg) parts.push(`+${it.load_kg} kg`);
-  if (it.resistance === 'counterweight' && it.load_kg) parts.push(`aide ${it.load_kg} kg`);
-  if (it.resistance === 'band') parts.push('élastique');
-  if (it.style && it.style !== 'normal') parts.push(STYLE_LABEL[it.style].toLowerCase());
-  if (it.eccentric) parts.push('excentrique');
+  if (it.resistance === 'counterweight' && it.load_kg) parts.push(tr(`aide ${it.load_kg} kg`, `assist ${it.load_kg} kg`));
+  if (it.resistance === 'band') parts.push(tr('élastique', 'band'));
+  if (it.style && it.style !== 'normal') parts.push(styleLabel(it.style).toLowerCase());
+  if (it.eccentric) parts.push(tr('excentrique', 'eccentric'));
   if (it.rpe_target) parts.push(`RPE ${it.rpe_target}`);
   if (it.superset_group != null) parts.push(`superset ${SUPERSET_LABELS[it.superset_group] ?? it.superset_group}`);
   return parts.join(' · ');

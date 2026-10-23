@@ -12,6 +12,7 @@ import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
+import { speechLang, t } from '@/i18n';
 
 type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
 
@@ -46,18 +47,18 @@ function buildSlots(plan: PlanItem[]): Slot[] {
 
 function loadLabel(it: PlanItem) {
   if (it.resistance === 'weight' && it.load_kg) return `+${it.load_kg} kg`;
-  if (it.resistance === 'counterweight' && it.load_kg) return `aide ${it.load_kg} kg`;
-  if (it.resistance === 'band') return 'avec élastique';
+  if (it.resistance === 'counterweight' && it.load_kg) return t(`aide ${it.load_kg} kg`, `assist ${it.load_kg} kg`);
+  if (it.resistance === 'band') return t('avec élastique', 'with band');
   return null;
 }
 
-const unitLabel = (u: 'reps' | 'seconds') => (u === 'seconds' ? 's' : 'rép.');
+const unitLabel = (u: 'reps' | 'seconds') => (u === 'seconds' ? 's' : t('rép.', 'reps'));
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
   return new Promise((resolve) =>
     Alert.alert(title, body, [
-      { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+      { text: t('Annuler', 'Cancel'), style: 'cancel', onPress: () => resolve(false) },
       { text: ok, style: 'destructive', onPress: () => resolve(true) },
     ]),
   );
@@ -94,7 +95,7 @@ export default function Workout() {
   const [holdState, setHoldState] = useState<{ key: string; start: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const audio = (profile?.audio_autoplay ?? 1) === 1;
-  const say = useCallback((t: string) => audio && Speech.speak(t, { language: 'fr-FR' }), [audio]);
+  const say = useCallback((msg: string) => audio && Speech.speak(msg, { language: speechLang() }), [audio]);
 
   const slots: Slot[] = useMemo(() => buildSlots(data?.plan ?? []), [data?.plan]);
   const logged = useMemo(() => new Set((data?.sets ?? []).map((s) => `${s.exercise_id}#${s.set_no}`)), [data?.sets]);
@@ -118,7 +119,12 @@ export default function Workout() {
   useEffect(() => {
     if (current && !rest && announced.current !== currentKey) {
       announced.current = currentKey;
-      say(`${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.item.next_target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`);
+      say(
+        t(
+          `${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.item.next_target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`,
+          `${current.item.exercise_name}. Set ${current.setNo}. Target ${current.item.next_target} ${current.item.unit === 'seconds' ? 'seconds' : 'reps'}.`,
+        ),
+      );
     }
   }, [currentKey, current, rest, say]);
 
@@ -127,21 +133,21 @@ export default function Workout() {
   useEffect(() => {
     if (!rest && !hold) return;
     let countdownSaid = false;
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       const n = Date.now();
       setNow(n);
       if (!rest) return;
       const left = Math.ceil((rest.until - n) / 1000);
       if (left <= 3 && left > 0 && !countdownSaid) {
         countdownSaid = true;
-        say('Trois, deux, un');
+        say(t('Trois, deux, un', 'Three, two, one'));
       }
       if (left <= 0) {
         setRest(null);
-        if (nextName) say(`C’est reparti. ${nextName}.`);
+        if (nextName) say(t(`C’est reparti. ${nextName}.`, `Let’s go. ${nextName}.`));
       }
     }, 250);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   }, [rest, hold, nextName, say]);
 
   const restLeft = rest ? Math.max(0, Math.ceil((rest.until - now) / 1000)) : 0;
@@ -158,12 +164,21 @@ export default function Workout() {
     await reload();
     if (nextSlot && restSecs > 0) {
       setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
-      say(`Repos, ${restSecs} secondes.`);
+      say(t(`Repos, ${restSecs} secondes.`, `Rest, ${restSecs} seconds.`));
     }
   }
 
   async function finish() {
-    if (current && !(await confirm('Terminer la séance ?', `Il reste ${slots.length - doneCount} séries. Seules les séries validées seront enregistrées.`, 'Terminer'))) return;
+    const left = slots.length - doneCount;
+    if (
+      current &&
+      !(await confirm(
+        t('Terminer la séance ?', 'Finish the workout?'),
+        t(`Il reste ${left} séries. Seules les séries validées seront enregistrées.`, `${left} sets left. Only the logged sets will be saved.`),
+        t('Terminer', 'Finish'),
+      ))
+    )
+      return;
     setBusy(true);
     try {
       const summary = await finishWorkout(db, id);
@@ -172,12 +187,12 @@ export default function Workout() {
       router.replace(`/summary/${id}`);
     } catch (e) {
       setBusy(false);
-      Alert.alert('Erreur', (e as Error).message);
+      Alert.alert(t('Erreur', 'Error'), (e as Error).message);
     }
   }
 
   async function abandon() {
-    if (!(await confirm('Abandonner la séance ?', 'Les séries déjà validées seront perdues pour la progression.', 'Abandonner'))) return;
+    if (!(await confirm(t('Abandonner la séance ?', 'Abandon the workout?'), t('Les séries déjà validées seront perdues pour la progression.', 'Sets already logged will not count towards progression.'), t('Abandonner', 'Abandon')))) return;
     await abandonWorkout(db, id);
     Speech.stop();
     router.back();
@@ -187,40 +202,40 @@ export default function Workout() {
   if (data.session.status !== 'in_progress') {
     return (
       <Screen>
-        <Text>Cette séance est terminée.</Text>
-        <Button label="Voir le bilan" onPress={() => router.replace(`/summary/${id}`)} />
+        <Text>{t('Cette séance est terminée.', 'This workout is finished.')}</Text>
+        <Button label={t('Voir le bilan', 'See the summary')} onPress={() => router.replace(`/summary/${id}`)} />
       </Screen>
     );
   }
 
   return (
     <Screen edges={['bottom']}>
-      <Stack.Screen options={{ title: data.session.routine_name, headerRight: () => <Button label="Abandonner" variant="ghost" size="sm" onPress={abandon} /> }} />
-      <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={`${doneCount} séries sur ${slots.length}`} />
+      <Stack.Screen options={{ title: data.session.routine_name, headerRight: () => <Button label={t('Abandonner', 'Abandon')} variant="ghost" size="sm" onPress={abandon} /> }} />
+      <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={t(`${doneCount} séries sur ${slots.length}`, `${doneCount} of ${slots.length} sets`)} />
       {data.deload ? (
         <Card tone="accent">
-          <Text weight="700">Semaine de décharge (semaine {data.week})</Text>
+          <Text weight="700">{t(`Semaine de décharge (semaine ${data.week})`, `Deload week (week ${data.week})`)}</Text>
           <Text variant="sm" color="textMuted">
-            Moitié des séries, mêmes objectifs : laisse ton corps récupérer.
+            {t('Moitié des séries, mêmes objectifs : laisse ton corps récupérer.', 'Half the sets, same targets: let your body recover.')}
           </Text>
         </Card>
       ) : null}
       <Text variant="sm" color="textMuted">
-        {doneCount}/{slots.length} séries
+        {doneCount}/{slots.length} {t('séries', 'sets')}
       </Text>
 
       {rest ? (
         <Card style={{ alignItems: 'center', paddingVertical: space[6] }}>
           <Text variant="sm" color="textMuted">
-            Repos
+            {t('Repos', 'Rest')}
           </Text>
-          <Ring value={restLeft / rest.total} size={180} stroke={10} label={`Repos, ${restLeft} secondes restantes`}>
+          <Ring value={restLeft / rest.total} size={180} stroke={10} label={t(`Repos, ${restLeft} secondes restantes`, `Rest, ${restLeft} seconds left`)}>
             <Text variant="timer">{restLeft}</Text>
           </Ring>
-          {current ? <Text color="textMuted">Ensuite : {current.item.exercise_name}, série {current.setNo}</Text> : null}
+          {current ? <Text color="textMuted">{t(`Ensuite : ${current.item.exercise_name}, série ${current.setNo}`, `Next: ${current.item.exercise_name}, set ${current.setNo}`)}</Text> : null}
           <Row>
             <Button label="+30 s" variant="secondary" onPress={() => setRest({ until: rest.until + 30000, total: rest.total + 30 })} />
-            <Button label="Passer" onPress={() => setRest(null)} icon={<SkipForward color={colors.onAccent} size={18} />} />
+            <Button label={t('Passer', 'Skip')} onPress={() => setRest(null)} icon={<SkipForward color={colors.onAccent} size={18} />} />
           </Row>
         </Card>
       ) : current ? (
@@ -229,26 +244,29 @@ export default function Workout() {
             <ExerciseFigure key={current.item.exercise_id} exerciseId={current.item.exercise_id} size={76} animate label={current.item.exercise_name} />
             <View style={{ flex: 1 }}>
               <Text variant="sm" color="textMuted">
-                {current.superset ? `Superset ${current.superset} · ` : ''}Exercice {current.itemIndex + 1}/{data.plan.length} · Série {current.setNo}/{current.item.sets_max}
+                {current.superset ? `Superset ${current.superset} · ` : ''}
+                {t('Exercice', 'Exercise')} {current.itemIndex + 1}/{data.plan.length} · {t('Série', 'Set')} {current.setNo}/{current.item.sets_max}
               </Text>
               <Text variant="xl">{current.item.exercise_name}</Text>
             </View>
-            <IconButton label="Voir l’exercice" icon={<Info color={colors.accent} size={22} />} onPress={() => router.push(`/exercise/${current.item.exercise_id}`)} />
+            <IconButton label={t('Voir l’exercice', 'See the exercise')} icon={<Info color={colors.accent} size={22} />} onPress={() => router.push(`/exercise/${current.item.exercise_id}`)} />
           </Row>
           <Text color="textMuted">
-            Objectif : {current.item.next_target} {unitLabel(current.item.unit)} · fourchette {current.item.target_min}–{current.item.target_max}
-            {current.item.eccentric ? ' · descente lente' : ''}
+            {t('Objectif', 'Target')} : {current.item.next_target} {unitLabel(current.item.unit)} · {t('fourchette', 'range')} {current.item.target_min}–{current.item.target_max}
+            {current.item.eccentric ? t(' · descente lente', ' · slow lowering') : ''}
             {!loaded && loadLabel(current.item) ? ` · ${loadLabel(current.item)}` : ''}
-            {current.item.rpe_target ? ` · vise RPE ${current.item.rpe_target}` : ''}
+            {current.item.rpe_target ? t(` · vise RPE ${current.item.rpe_target}`, ` · aim for RPE ${current.item.rpe_target}`) : ''}
           </Text>
           {current.item.style !== 'normal' ? (
             <Text variant="sm" weight="600" color="accentStrong">
-              {current.item.style === 'explosive' ? 'Explosif : monte le plus vite possible, descends en contrôle.' : 'Pause : 2 secondes d’arrêt en bas, sans rebond.'}
+              {current.item.style === 'explosive'
+                ? t('Explosif : monte le plus vite possible, descends en contrôle.', 'Explosive: go up as fast as possible, lower under control.')
+                : t('Pause : 2 secondes d’arrêt en bas, sans rebond.', 'Pause: 2 seconds still at the bottom, no bounce.')}
             </Text>
           ) : null}
           {loaded ? (
             <NumberField
-              label={current.item.resistance === 'weight' ? 'Lest pour cette série' : 'Aide pour cette série'}
+              label={current.item.resistance === 'weight' ? t('Lest pour cette série', 'Load for this set') : t('Aide pour cette série', 'Assistance for this set')}
               value={kg}
               onChange={(v) => setLoadState({ exercise: current.item.exercise_id, kg: v })}
               step={2.5}
@@ -270,30 +288,30 @@ export default function Workout() {
                     {holdSecs}
                   </Text>
                   <Text variant="sm" color="textMuted">
-                    secondes tenues
+                    {t('secondes tenues', 'seconds held')}
                   </Text>
                   <Button label="Stop" size="lg" onPress={validateSet} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
                 </>
               ) : (
                 <>
-                  <Stepper label="Durée" value={value} onChange={setValue} step={5} unit="secondes" />
+                  <Stepper label={t('Durée', 'Duration')} value={value} onChange={setValue} step={5} unit={t('secondes', 'seconds')} />
                   <Row>
-                    <Button label="Chrono" variant="secondary" onPress={() => setHold({ start: Date.now() })} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
-                    <Button label="Valider" onPress={validateSet} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
+                    <Button label={t('Chrono', 'Timer')} variant="secondary" onPress={() => setHold({ start: Date.now() })} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
+                    <Button label={t('Valider', 'Log')} onPress={validateSet} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
                   </Row>
                 </>
               )}
             </View>
           ) : (
             <>
-              <Stepper label="Répétitions" value={value} onChange={setValue} unit="répétitions" />
-              <Button label="Valider la série" size="lg" onPress={validateSet} icon={<Check color={colors.onAccent} size={20} />} />
+              <Stepper label={t('Répétitions', 'Reps')} value={value} onChange={setValue} unit={t('répétitions', 'reps')} />
+              <Button label={t('Valider la série', 'Log the set')} size="lg" onPress={validateSet} icon={<Check color={colors.onAccent} size={20} />} />
             </>
           )}
           {!hold ? (
             <View style={{ gap: space[1] }}>
               <Text variant="xs" color="textMuted">
-                Effort ressenti (facultatif)
+                {t('Effort ressenti (facultatif)', 'Perceived effort (optional)')}
               </Text>
               <Row wrap gap={1}>
                 {[6, 7, 8, 9, 10].map((r) => (
@@ -305,12 +323,12 @@ export default function Workout() {
         </Card>
       ) : (
         <Card tone="accent" style={{ alignItems: 'center' }}>
-          <Text variant="xl">Toutes les séries sont faites</Text>
-          <Text color="textMuted">Termine pour enregistrer ta progression.</Text>
+          <Text variant="xl">{t('Toutes les séries sont faites', 'All sets are done')}</Text>
+          <Text color="textMuted">{t('Termine pour enregistrer ta progression.', 'Finish to save your progress.')}</Text>
         </Card>
       )}
 
-      <Button label="Terminer la séance" variant={current ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
+      <Button label={t('Terminer la séance', 'Finish the workout')} variant={current ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
 
       <View style={{ gap: space[2] }}>
         {data.plan.map((it, i) => {

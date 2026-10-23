@@ -4,6 +4,7 @@ import type { Criterion, TierRow } from '@/coach/engine';
 import { BASE_TRACKS } from '@/db/catalog/tracks';
 import type { Exercise, Journey, PlannedSession, Routine, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
+import { t as tr } from '@/i18n';
 
 export type ItemDraft = Omit<RoutineItem, 'id' | 'routine_id' | 'position'>;
 
@@ -165,12 +166,12 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
   const fullBody = p.weekdays.length <= 3;
   const plans: { name: string; tracks: string[]; variant: 0 | 1 }[] = fullBody
     ? [
-        { name: 'Corps complet A', tracks: ['pull', 'push', 'legs', 'core', 'balance'], variant: 0 },
-        { name: 'Corps complet B', tracks: ['dips', 'pull', 'legs', 'balance', 'core'], variant: 1 },
+        { name: tr('Corps complet A', 'Full body A'), tracks: ['pull', 'push', 'legs', 'core', 'balance'], variant: 0 },
+        { name: tr('Corps complet B', 'Full body B'), tracks: ['dips', 'pull', 'legs', 'balance', 'core'], variant: 1 },
       ]
     : [
-        { name: 'Haut du corps', tracks: ['pull', 'push', 'dips', 'balance'], variant: 0 },
-        { name: 'Bas du corps et gainage', tracks: ['legs', 'core', 'balance'], variant: 1 },
+        { name: tr('Haut du corps', 'Upper body'), tracks: ['pull', 'push', 'dips', 'balance'], variant: 0 },
+        { name: tr('Bas du corps et gainage', 'Lower body and core'), tracks: ['legs', 'core', 'balance'], variant: 1 },
       ];
   // skills the coach follows (front lever, planche…) go first, while fresh, shared between the two routines
   const skills = tracks.map((t) => t.slug).filter((s) => !BASE_TRACKS.includes(s));
@@ -191,7 +192,7 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
     `insert into journeys (id, name, description, source, status, schedule_kind, weekdays, duration_weeks, session_minutes,
        deload_every_weeks, progression_mode, start_date, created_at, updated_at)
      values (?, ?, ?, 'generated', 'active', 'weekdays', ?, ?, ?, 4, 'auto', ?, ?, ?)`,
-    journeyId, p.name ?? 'Mon programme', 'Créé à partir de tes paliers.', JSON.stringify([...p.weekdays].sort()), p.weeks ?? 8, p.minutes, start, t, t,
+    journeyId, p.name ?? tr('Mon programme', 'My program'), tr('Créé à partir de tes paliers.', 'Built from your tiers.'), JSON.stringify([...p.weekdays].sort()), p.weeks ?? 8, p.minutes, start, t, t,
   );
   const days = [...p.weekdays].sort();
   for (const [i, d] of days.entries()) {
