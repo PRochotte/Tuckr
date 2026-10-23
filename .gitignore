@@ -41,3 +41,9 @@ example
 # generated native folders
 /ios
 /android
+
+# built APKs
+*.apk
+
+# C++ build folder (see plugins/withShortNativePaths.js)
+/.c
