@@ -42,6 +42,9 @@ function Navigator() {
         <Stack.Screen name="routine/[id]" options={{ title: 'Routine' }} />
         <Stack.Screen name="routine/pick" options={{ title: 'Ajouter des exercices', presentation: 'modal' }} />
         <Stack.Screen name="routine/item/[id]" options={{ title: 'Réglages' }} />
+        <Stack.Screen name="trees" options={{ title: 'Arbres de progression' }} />
+        <Stack.Screen name="tree/[slug]" options={{ title: 'Arbre' }} />
+        <Stack.Screen name="dev/figures" options={{ title: 'Illustrations' }} />
       </Stack>
     </>
   );

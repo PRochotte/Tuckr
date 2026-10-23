@@ -4,8 +4,10 @@ import { View } from 'react-native';
 
 import { getExercise } from '@/data/exercises';
 import { useLoad } from '@/data/hooks';
+import { treesFor } from '@/data/trees';
 import { useTheme } from '@/theme/theme';
-import { Card, DifficultyMeter, ListRow, ProgressBar, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { ExerciseFigure } from '@/ui/ExerciseFigure';
+import { Card, Chip, DifficultyMeter, ListRow, ProgressBar, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 
 export default function ExerciseDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -14,6 +16,7 @@ export default function ExerciseDetail() {
   if (error || data === null) return <Screen>{error ? <Text color="danger">Exercice introuvable.</Text> : null}</Screen>;
   const { exercise: e, muscles, equipment, easier, harder, progress, record } = data;
   const cues: string[] = e.cues ? JSON.parse(e.cues) : [];
+  const trees = treesFor(e.id);
   const scores: [string, number, keyof typeof qualityColor][] = [
     ['Force', e.score_strength, 'strength'],
     ['Souplesse', e.score_flexibility, 'flexibility'],
@@ -25,6 +28,9 @@ export default function ExerciseDetail() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: e.name }} />
+      <View style={{ alignItems: 'center' }}>
+        <ExerciseFigure exerciseId={e.id} category={e.category} size={240} animate label={`Illustration : ${e.name}`} />
+      </View>
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Text variant="xl" style={{ flex: 1 }}>
@@ -71,6 +77,13 @@ export default function ExerciseDetail() {
       ) : null}
 
       <SectionTitle>Arbre de progression</SectionTitle>
+      {trees.length ? (
+        <Row wrap>
+          {trees.map((t) => (
+            <Chip key={t.slug} label={`Arbre complet : ${t.name}`} onPress={() => router.push({ pathname: '/tree/[slug]', params: { slug: t.slug } })} />
+          ))}
+        </Row>
+      ) : null}
       {easier.map((x) => (
         <ListRow key={x.id} title={x.name} subtitle="Plus facile" leading={<ArrowDown color={colors.textMuted} size={20} />} onPress={() => router.push(`/exercise/${x.id}`)} />
       ))}

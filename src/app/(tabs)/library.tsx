@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronRight, Search } from 'lucide-react-native';
+import { ChevronRight, GitBranch, Search } from 'lucide-react-native';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 
@@ -7,7 +7,8 @@ import { useLoad } from '@/data/hooks';
 import { listObjectives, searchExercises } from '@/data/exercises';
 import type { Exercise } from '@/data/types';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Chip, DifficultyMeter, EmptyState, ListRow, qualityColor, Row, Screen, Text } from '@/ui/primitives';
+import { ExerciseFigure } from '@/ui/ExerciseFigure';
+import { Chip, DifficultyMeter, EmptyState, ListRow, Row, Screen, Text } from '@/ui/primitives';
 
 const CATEGORIES: { value: Exercise['category'] | null; label: string }[] = [
   { value: null, label: 'Tout' },
@@ -38,6 +39,13 @@ export default function Library() {
       <Text variant="2xl" header>
         Exercices
       </Text>
+      <ListRow
+        title="Arbres de progression"
+        subtitle="Front lever, planche, muscle-up… toutes les étapes"
+        leading={<GitBranch color={colors.accent} size={22} />}
+        trailing={<ChevronRight color={colors.textMuted} size={18} />}
+        onPress={() => router.push('/trees')}
+      />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[2], borderWidth: 1, borderColor: colors.borderInput, borderRadius: radius.md, paddingHorizontal: space[3], backgroundColor: colors.surface }}>
         <Search color={colors.textMuted} size={20} />
         <TextInput
@@ -72,7 +80,7 @@ export default function Library() {
               key={e.id}
               title={e.name}
               subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''}${e.mastery ? ` · maîtrise ${e.mastery}/5` : ''}`}
-              leading={<View style={{ width: 8, alignSelf: 'stretch', borderRadius: 4, backgroundColor: colors[qualityColor[e.category]] }} />}
+              leading={<ExerciseFigure exerciseId={e.id} category={e.category} size={52} />}
               trailing={
                 <Row>
                   <DifficultyMeter value={e.difficulty} />

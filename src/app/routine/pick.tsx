@@ -8,7 +8,8 @@ import { useDb, useLoad } from '@/data/hooks';
 import { addItem } from '@/data/routines';
 import type { Exercise } from '@/data/types';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Button, Chip, DifficultyMeter, EmptyState, ListRow, qualityColor, Row, Screen, Text } from '@/ui/primitives';
+import { ExerciseFigure } from '@/ui/ExerciseFigure';
+import { Button, Chip, DifficultyMeter, EmptyState, ListRow, Row, Screen, Text } from '@/ui/primitives';
 
 const CATEGORIES: { value: Exercise['category'] | null; label: string }[] = [
   { value: null, label: 'Tout' },
@@ -79,7 +80,7 @@ export default function PickExercise() {
               key={e.id}
               title={e.name}
               subtitle={`${CATEGORIES.find((c) => c.value === e.category)?.label ?? ''} · ${e.default_unit === 'seconds' ? 'en secondes' : 'en répétitions'}`}
-              leading={<View style={{ width: 8, alignSelf: 'stretch', borderRadius: 4, backgroundColor: colors[qualityColor[e.category]] }} />}
+              leading={<ExerciseFigure exerciseId={e.id} category={e.category} size={52} />}
               trailing={
                 <Row>
                   <DifficultyMeter value={e.difficulty} />

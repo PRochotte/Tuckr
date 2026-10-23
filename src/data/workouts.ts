@@ -84,7 +84,10 @@ export type Summary = {
   sets: number;
   prs: { name: string; value: number; unit: string }[];
   progressed: { name: string; from: number; to: number; unit: string }[];
-  mastered: { name: string; nextName: string | null }[];
+  // at the top of the range once: one more successful session moves it on
+  atTop: { name: string; target: number; unit: string; weighted: boolean }[];
+  // mastered at the top of its range: the summary offers a harder variation (or a higher range)
+  mastered: { exerciseId: string; name: string; nextName: string | null }[];
   unlocks: Unlock[];
 };
 
@@ -92,7 +95,7 @@ export type Summary = {
 export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Promise<Summary> {
   const data = await getWorkout(db, sessionId);
   if (!data) throw new Error('Séance introuvable');
-  const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], mastered: [], unlocks: [] };
+  const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], atTop: [], mastered: [], unlocks: [] };
 
   await db.withTransactionAsync(async () => {
     // guard: finishing twice must not award XP twice
@@ -138,7 +141,8 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
           success = 0;
         } else {
           success += 1;
-          if (success >= 2 && (weighted || assisted) && usedLoad != null) {
+          // no assistance left: the bodyweight version is mastered, nothing more to remove
+          if (success >= 2 && (weighted || (assisted && (usedLoad ?? 0) > 0)) && usedLoad != null) {
             // top of the range twice: more weight (or less help), reps start again from the bottom
             const before = usedLoad;
             usedLoad = weighted ? before + 2.5 : Math.max(0, before - 2.5);
@@ -166,19 +170,25 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
            streak_fail = excluded.streak_fail, last_done_at = excluded.last_done_at, updated_at = excluded.updated_at`,
         item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, usedLoad, success, fail, t, t,
       );
+      if (hit && success === 1 && !loadStepped && !mastered) {
+        summary.atTop.push({ name: item.exercise_name, target: next, unit: item.unit, weighted: (weighted || assisted) && usedLoad != null && usedLoad > 0 });
+      }
       if (!loadStepped && next !== item.next_target) summary.progressed.push({ name: item.exercise_name, from: item.next_target, to: next, unit: item.unit });
-      if (mastered && (p?.mastery ?? 0) < 5) {
+      // offered again every session at the top until the user switches or declines (declining raises the range)
+      if (mastered && !summary.mastered.some((m) => m.exerciseId === item.exercise_id)) {
         const harder = await db.getFirstAsync<{ id: string; name: string }>(
           'select e.id, e.name from exercise_progressions p join exercises e on e.id = p.harder_id where p.easier_id = ? order by e.difficulty limit 1',
           item.exercise_id,
         );
-        summary.mastered.push({ name: item.exercise_name, nextName: harder?.name ?? null });
+        summary.mastered.push({ exerciseId: item.exercise_id, name: item.exercise_name, nextName: harder?.name ?? null });
         await addMessage(db, {
           kind: 'congrats',
-          rule: `mastered:${item.exercise_id}`,
+          rule: `mastered:${item.exercise_id}:${item.target_max}`,
           title: `${item.exercise_name} : maîtrisé`,
-          body: harder ? `Tu peux passer à « ${harder.name} » dans ton programme.` : 'Tu as atteint le haut de la fourchette deux séances de suite.',
-          action: { label: 'Voir l’exercice', route: `/exercise/${harder?.id ?? item.exercise_id}` },
+          body: harder
+            ? `Haut de la fourchette deux séances de suite. Passer à « ${harder.name} » ou continuer à monter ?`
+            : 'Haut de la fourchette deux séances de suite. Tu peux monter la fourchette.',
+          action: { label: 'Voir l’exercice', route: `/exercise/${item.exercise_id}`, offer: item.exercise_id },
         });
       }
 

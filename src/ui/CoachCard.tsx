@@ -6,12 +6,13 @@ import { setMessageStatus } from '@/coach/engine';
 import { useDb } from '@/data/hooks';
 import type { CoachMessage } from '@/data/types';
 import { space, useTheme } from '@/theme/theme';
+import { HarderOffer } from './HarderOffer';
 import { Button, Card, IconButton, Row, Text } from './primitives';
 
 export function CoachCard({ message, onChange }: { message: CoachMessage; onChange?: () => void }) {
   const db = useDb();
   const { colors } = useTheme();
-  const action = message.action ? (JSON.parse(message.action) as { label: string; route: string }) : null;
+  const action = message.action ? (JSON.parse(message.action) as { label: string; route: string; offer?: string }) : null;
   const Icon = message.kind === 'warning' ? TriangleAlert : message.kind === 'unlock' || message.kind === 'congrats' ? Trophy : Sparkles;
   const iconColor = message.kind === 'warning' ? colors.warning : message.kind === 'tip' || message.kind === 'checkin' ? colors.accent : colors.success;
 
@@ -35,7 +36,10 @@ export function CoachCard({ message, onChange }: { message: CoachMessage; onChan
           }}
         />
       </Row>
-      {action ? (
+      {/* once answered (accepted or declined) the message stays as a plain note */}
+      {action?.offer && message.status === 'new' ? (
+        <HarderOffer bare exerciseId={action.offer} name={message.title.replace(/ : maîtrisé$/, '')} />
+      ) : action ? (
         <Button
           label={action.label}
           size="sm"

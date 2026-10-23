@@ -119,7 +119,7 @@ export async function evaluateAfterWorkout(db: SQLiteDatabase, sessionId: string
 
 export async function addMessage(
   db: SQLiteDatabase,
-  m: { kind: 'tip' | 'unlock' | 'checkin' | 'warning' | 'congrats'; rule: string; title: string; body: string; action?: { label: string; route: string } },
+  m: { kind: 'tip' | 'unlock' | 'checkin' | 'warning' | 'congrats'; rule: string; title: string; body: string; action?: { label: string; route: string; offer?: string } },
 ) {
   const exists = await db.getFirstAsync<{ id: string }>('select id from coach_messages where rule = ?', m.rule);
   if (exists) return;

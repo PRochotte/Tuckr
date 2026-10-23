@@ -10,6 +10,7 @@ import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from
 import { SUPERSET_LABELS } from '@/data/routines';
 import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
+import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
 
 type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
@@ -225,6 +226,7 @@ export default function Workout() {
       ) : current ? (
         <Card style={{ gap: space[4], paddingVertical: space[5] }}>
           <Row style={{ justifyContent: 'space-between' }}>
+            <ExerciseFigure key={current.item.exercise_id} exerciseId={current.item.exercise_id} size={76} animate label={current.item.exercise_name} />
             <View style={{ flex: 1 }}>
               <Text variant="sm" color="textMuted">
                 {current.superset ? `Superset ${current.superset} · ` : ''}Exercice {current.itemIndex + 1}/{data.plan.length} · Série {current.setNo}/{current.item.sets_max}
