@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Entraînement (dev)",
+    "name": "Entraînement",
     "slug": "training-dev",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,6 +11,8 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.perso.entrainement",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F6F4F1",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

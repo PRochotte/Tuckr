@@ -6,6 +6,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { SCHEMA_VERSION } from '@/db/migrate';
 import { localDate, nowIso, uuid } from './util';
+import { t as tr } from '@/i18n';
 
 // Insert order respects foreign keys; deletes run in reverse.
 const USER_TABLES = [
@@ -66,7 +67,7 @@ async function deliver(name: string, content: string, mime: string) {
   if (file.exists) file.delete();
   file.create();
   await file.write(content);
-  await Sharing.shareAsync(file.uri, { mimeType: mime, dialogTitle: 'Enregistrer la sauvegarde' });
+  await Sharing.shareAsync(file.uri, { mimeType: mime, dialogTitle: tr('Enregistrer la sauvegarde', 'Save the backup') });
 }
 
 export async function exportJson(db: SQLiteDatabase) {
@@ -99,8 +100,8 @@ export async function exportCsv(db: SQLiteDatabase) {
 
 export function validateBackup(raw: unknown): BackupFile {
   const b = raw as BackupFile;
-  if (!b || b.app !== BACKUP_APP_ID || typeof b.tables !== 'object') throw new Error('Ce fichier n’est pas une sauvegarde de cette application.');
-  if (b.schema_version > SCHEMA_VERSION) throw new Error('Cette sauvegarde vient d’une version plus récente de l’application. Mets l’application à jour puis réessaie.');
+  if (!b || b.app !== BACKUP_APP_ID || typeof b.tables !== 'object') throw new Error(tr('Ce fichier n’est pas une sauvegarde de cette application.', 'This file is not a backup from this app.'));
+  if (b.schema_version > SCHEMA_VERSION) throw new Error(tr('Cette sauvegarde vient d’une version plus récente de l’application. Mets l’application à jour puis réessaie.', 'This backup comes from a newer version of the app. Update the app and try again.'));
   return b;
 }
 
@@ -124,6 +125,21 @@ export async function restoreBackup(db: SQLiteDatabase, b: BackupFile) {
       await db.runAsync('insert into profile (id, created_at, updated_at) values (1, ?, ?)', t, t);
     }
     await db.runAsync("insert into backup_log (id, kind, file_name, schema_version, created_at) values (?, 'import_json', ?, ?, ?)", uuid(), b.exported_at, b.schema_version, nowIso());
+  });
+}
+
+// Factory reset: every user row goes, the catalog stays. Language and theme are device preferences and survive.
+const KEPT_SETTINGS = ['lang', 'exercise_lang', 'catalog_text', 'theme_mode', 'theme_accent'];
+
+export async function resetAll(db: SQLiteDatabase) {
+  await db.withTransactionAsync(async () => {
+    for (const t of [...USER_TABLES].reverse()) {
+      if (t === 'settings') await db.runAsync(`delete from settings where key not in (${KEPT_SETTINGS.map(() => '?').join(', ')})`, ...KEPT_SETTINGS);
+      else await db.runAsync(`delete from ${t}`);
+    }
+    await db.runAsync('delete from exercises where is_custom = 1');
+    const t = nowIso();
+    await db.runAsync('insert into profile (id, created_at, updated_at) values (1, ?, ?)', t, t);
   });
 }
 
