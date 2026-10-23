@@ -21,7 +21,7 @@ export async function generateDemoHistory(db: SQLiteDatabase, sessions = 20) {
       for (let s = 1; s <= item.sets_max; s++) {
         const base = item.target_min + Math.floor(progress / 3) * (item.unit === 'seconds' ? 5 : 1);
         const noise = Math.floor(Math.random() * 3) - 1 - (s - 1); // fatigue over the sets
-        await logSet(db, id, item, s, Math.max(1, base + noise), 7 + (s % 3));
+        await logSet(db, id, item, s, Math.max(1, base + noise), 6 + (s % 3)); // RPE 6-8: progression allowed
       }
     }
     await finishWorkout(db, id);

@@ -668,3 +668,96 @@ export const ACCENT_NAMES: Record<keyof typeof tokens.accents, string> = {
   purple: 'Violet',
   red: 'Rouge',
 };
+
+// ---------- typeable number with − / + (quiz, loads) ----------
+export function NumberField({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = 999,
+  step = 1,
+  unit,
+  hint,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  hint?: string;
+}) {
+  const { colors } = useTheme();
+  const [text, setText] = useState<string | null>(null);
+  const clamp = (v: number) => Math.min(max, Math.max(min, v));
+  const shown = text ?? String(value);
+  const bump = (d: number) => {
+    setText(null);
+    onChange(clamp(Math.round((value + d) * 100) / 100));
+  };
+  const btn = (txt: string, d: number) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${d > 0 ? 'plus' : 'moins'} ${step}`}
+      onPress={() => bump(d)}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        borderRadius: radius.pill,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? colors.border : colors.surface2,
+      })}>
+      <RNText style={{ fontSize: 20, color: colors.text, fontWeight: '600' }}>{txt}</RNText>
+    </Pressable>
+  );
+  return (
+    <View style={{ gap: space[1] }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <Text variant="sm" style={{ flex: 1 }}>
+          {label}
+        </Text>
+        <Row gap={2}>
+          {btn('−', -step)}
+          <TextInput
+            accessibilityLabel={label}
+            keyboardType="decimal-pad"
+            value={shown}
+            selectTextOnFocus
+            onChangeText={(t) => {
+              setText(t);
+              const v = Number(t.replace(',', '.'));
+              if (t.trim() !== '' && Number.isFinite(v)) onChange(clamp(v));
+            }}
+            onBlur={() => setText(null)}
+            style={{
+              width: 64,
+              height: 44,
+              textAlign: 'center',
+              borderWidth: 1,
+              borderColor: colors.borderInput,
+              borderRadius: radius.md,
+              color: colors.text,
+              fontSize: 18,
+              fontWeight: '700',
+              backgroundColor: colors.surface,
+            }}
+          />
+          {btn('+', step)}
+          {unit ? (
+            <Text variant="xs" color="textMuted" style={{ width: 28 }}>
+              {unit}
+            </Text>
+          ) : null}
+        </Row>
+      </Row>
+      {hint ? (
+        <Text variant="xs" color="textMuted">
+          {hint}
+        </Text>
+      ) : null}
+    </View>
+  );
+}

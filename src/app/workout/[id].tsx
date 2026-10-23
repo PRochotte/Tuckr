@@ -10,7 +10,7 @@ import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from
 import { SUPERSET_LABELS } from '@/data/routines';
 import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Button, Card, Chip, IconButton, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
+import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
 
 type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
 
@@ -106,6 +106,10 @@ export default function Workout() {
   const hold = holdState?.key === currentKey ? holdState : null;
   const [rpeState, setRpeState] = useState<{ key: string; rpe: number } | null>(null);
   const rpe = rpeState?.key === currentKey ? rpeState.rpe : null;
+  // load changed in the player sticks for the rest of that exercise's sets
+  const [loadState, setLoadState] = useState<{ exercise: string; kg: number } | null>(null);
+  const loaded = current?.item.resistance === 'weight' || current?.item.resistance === 'counterweight';
+  const kg = current && loadState?.exercise === current.item.exercise_id ? loadState.kg : (current?.item.load_kg ?? 0);
   const setHold = (h: { start: number } | null) => setHoldState(h ? { key: currentKey, ...h } : null);
 
   // announce each new set once (speech is the external system this effect syncs with)
@@ -147,7 +151,7 @@ export default function Workout() {
     if (!current) return;
     const v = hold ? holdSecs : value;
     setHold(null);
-    await logSet(db, id, current.item, current.setNo, v, rpe);
+    await logSet(db, id, current.item, current.setNo, v, rpe, loaded ? kg : undefined);
     const nextSlot = slots[slots.indexOf(current) + 1];
     const restSecs = current.restAfter;
     await reload();
@@ -232,9 +236,24 @@ export default function Workout() {
           <Text color="textMuted">
             Objectif : {current.item.next_target} {unitLabel(current.item.unit)} · fourchette {current.item.target_min}–{current.item.target_max}
             {current.item.eccentric ? ' · descente lente' : ''}
-            {loadLabel(current.item) ? ` · ${loadLabel(current.item)}` : ''}
+            {!loaded && loadLabel(current.item) ? ` · ${loadLabel(current.item)}` : ''}
             {current.item.rpe_target ? ` · vise RPE ${current.item.rpe_target}` : ''}
           </Text>
+          {current.item.style !== 'normal' ? (
+            <Text variant="sm" weight="600" color="accentStrong">
+              {current.item.style === 'explosive' ? 'Explosif : monte le plus vite possible, descends en contrôle.' : 'Pause : 2 secondes d’arrêt en bas, sans rebond.'}
+            </Text>
+          ) : null}
+          {loaded ? (
+            <NumberField
+              label={current.item.resistance === 'weight' ? 'Lest pour cette série' : 'Aide pour cette série'}
+              value={kg}
+              onChange={(v) => setLoadState({ exercise: current.item.exercise_id, kg: v })}
+              step={2.5}
+              max={300}
+              unit="kg"
+            />
+          ) : null}
           {current.item.notes ? (
             <Text variant="sm" color="textMuted">
               {current.item.notes}
@@ -311,6 +330,7 @@ export default function Workout() {
               </Text>
               <Text variant="sm" color={n >= it.sets_max ? 'success' : 'textMuted'}>
                 {n}/{it.sets_max} × {it.next_target} {unitLabel(it.unit)}
+                {loadLabel(it) ? ` · ${loadLabel(it)}` : ''}
               </Text>
             </View>
           );

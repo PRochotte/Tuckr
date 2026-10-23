@@ -2,20 +2,21 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
-import { QUIZ } from '@/coach/quiz';
+import { QuizForm } from '@/coach/QuizForm';
+import { EMPTY_QUIZ, placeFromQuiz, SKILL_OBJECTIVE_TRACK, type QuizAnswers } from '@/coach/quiz';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { listEquipment, listObjectives } from '@/data/exercises';
 import { completeOnboarding } from '@/data/profile';
 import { WEEKDAY_LONG } from '@/data/util';
 import { space, useTheme } from '@/theme/theme';
-import { Button, Card, Chip, Field, Row, Screen, Segmented, Text } from '@/ui/primitives';
+import { Button, Chip, Field, Row, Screen, Segmented, Text } from '@/ui/primitives';
 
 const STEPS = ['Profil', 'Niveau', 'Équipement', 'Objectifs'] as const;
 type Kind = 'home' | 'gym' | 'park' | 'other';
 const KIND_LABEL: Record<Kind, string> = { home: 'Maison', gym: 'Salle', park: 'Parc', other: 'Autre' };
 const KIND_DEFAULTS: Record<Kind, string[]> = {
   home: ['eq.mat', 'eq.wall', 'eq.bench'],
-  gym: ['eq.pullup-bar', 'eq.dip-bars', 'eq.bench', 'eq.dumbbells', 'eq.barbell', 'eq.bands', 'eq.mat', 'eq.box'],
+  gym: ['eq.pullup-bar', 'eq.dip-bars', 'eq.bench', 'eq.dumbbells', 'eq.barbell', 'eq.bands', 'eq.mat', 'eq.box', 'eq.weight-belt', 'eq.cable', 'eq.kettlebell', 'eq.rings'],
   park: ['eq.pullup-bar', 'eq.dip-bars', 'eq.bench', 'eq.wall'],
   other: [],
 };
@@ -43,7 +44,7 @@ export default function Onboarding() {
   const [name, setName] = useState('');
   const [weekdays, setWeekdays] = useState<number[]>([1, 3, 5]);
   const [minutes, setMinutes] = useState('30');
-  const [tiers, setTiers] = useState<Record<string, number>>({});
+  const [quiz, setQuiz] = useState<QuizAnswers>(EMPTY_QUIZ);
   const [kind, setKind] = useState<Kind>('home');
   const [equipment, setEquipment] = useState<string[]>(KIND_DEFAULTS.home);
   const [objectives, setObjectives] = useState<string[]>(['push-up', 'pull-up']);
@@ -52,18 +53,18 @@ export default function Onboarding() {
   const { data: allObjectives } = useLoad(listObjectives);
 
   const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  const quizDone = QUIZ.every((q) => tiers[q.track] != null);
   const minutesNum = Number(minutes);
   const minutesError = !minutesNum || minutesNum < 10 || minutesNum > 180 ? 'Entre 10 et 180 minutes' : undefined;
 
-  const canNext = [weekdays.length > 0 && !minutesError, quizDone, true, objectives.length > 0][step];
+  const canNext = [weekdays.length > 0 && !minutesError, true, true, objectives.length > 0][step];
 
   async function finish() {
     setSaving(true);
     try {
       await completeOnboarding(db, {
         name,
-        tiers,
+        tiers: placeFromQuiz(quiz, objectives.map((o) => SKILL_OBJECTIVE_TRACK[o]).filter(Boolean)),
+        quiz,
         location: { name: KIND_LABEL[kind], kind, equipment },
         objectives,
         weekdays,
@@ -100,17 +101,8 @@ export default function Onboarding() {
 
       {step === 1 && (
         <View style={{ gap: space[4] }}>
-          <Text color="textMuted">Réponds honnêtement : le coach te place sur un palier dans chaque domaine et ajuste ensuite au fil des séances.</Text>
-          {QUIZ.map((q) => (
-            <Card key={q.track}>
-              <Text weight="600">{q.question}</Text>
-              <View style={{ gap: space[2] }}>
-                {q.answers.map((a) => (
-                  <Chip key={a.label} label={a.label} selected={tiers[q.track] === a.tier} onPress={() => setTiers({ ...tiers, [q.track]: a.tier })} />
-                ))}
-              </View>
-            </Card>
-          ))}
+          <Text color="textMuted">Le coach te place sur un palier dans chaque domaine, du débutant aux figures avancées, puis ajuste au fil des séances.</Text>
+          <QuizForm value={quiz} onChange={setQuiz} />
         </View>
       )}
 
@@ -160,11 +152,6 @@ export default function Onboarding() {
           <Button label="Créer mon programme" onPress={finish} loading={saving} disabled={!canNext} style={{ flex: 2 }} />
         )}
       </Row>
-      {step === 1 && !quizDone ? (
-        <Text variant="sm" color="textMuted" center>
-          Réponds aux {QUIZ.length} questions pour continuer.
-        </Text>
-      ) : null}
     </Screen>
   );
 }

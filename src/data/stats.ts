@@ -71,7 +71,8 @@ export async function loggedExercises(db: SQLiteDatabase) {
   );
 }
 
-export type ExercisePoint = { date: string; best: number; total: number; sets: number; pr: boolean };
+// bestLoad: heaviest added weight that session (null when done at bodyweight)
+export type ExercisePoint = { date: string; best: number; total: number; sets: number; pr: boolean; bestLoad: number | null };
 
 // Best set and total volume per session for one exercise. `pr` marks sessions that beat every earlier one.
 export async function exerciseSeries(db: SQLiteDatabase, exerciseId: string, weeks: number): Promise<ExercisePoint[]> {
@@ -82,8 +83,9 @@ export async function exerciseSeries(db: SQLiteDatabase, exerciseId: string, wee
     exerciseId,
     since,
   );
-  const rows = await db.getAllAsync<{ started_at: string; best: number; total: number; sets: number }>(
-    `select w.started_at, max(l.value) as best, sum(l.value) as total, count(*) as sets
+  const rows = await db.getAllAsync<{ started_at: string; best: number; total: number; sets: number; best_load: number | null }>(
+    `select w.started_at, max(l.value) as best, sum(l.value) as total, count(*) as sets,
+       max(case when l.load_kg > 0 then l.load_kg end) as best_load
      from set_logs l join workout_sessions w on w.id = l.workout_session_id
      where l.exercise_id = ? and w.status = 'finished' and w.started_at >= ? group by w.id order by w.started_at`,
     exerciseId,
@@ -93,7 +95,7 @@ export async function exerciseSeries(db: SQLiteDatabase, exerciseId: string, wee
   return rows.map((r) => {
     const pr = r.best > record;
     if (pr) record = r.best;
-    return { date: localOf(r.started_at), best: r.best, total: r.total, sets: r.sets, pr };
+    return { date: localOf(r.started_at), best: r.best, total: r.total, sets: r.sets, pr, bestLoad: r.best_load };
   });
 }
 

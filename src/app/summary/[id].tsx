@@ -7,6 +7,8 @@ import { recallSummary } from '@/data/summaryCache';
 import { space, useTheme } from '@/theme/theme';
 import { Button, Card, Row, Screen, Text } from '@/ui/primitives';
 
+const unitText = (u: string) => (u === 'seconds' ? 's' : u === 'reps' ? 'rép.' : u);
+
 export default function SummaryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
@@ -64,9 +66,9 @@ export default function SummaryScreen() {
       {summary?.prs.length ? (
         <Card>
           <Text weight="700">Records battus</Text>
-          {summary.prs.map((p) => (
-            <Text key={p.name} color="textMuted">
-              {p.name} : {p.value} {p.unit === 'seconds' ? 's' : 'rép.'}
+          {summary.prs.map((p, i) => (
+            <Text key={i} color="textMuted">
+              {p.name} : {p.value} {unitText(p.unit)}
             </Text>
           ))}
         </Card>
@@ -78,9 +80,9 @@ export default function SummaryScreen() {
             <TrendingUp color={colors.accent} size={20} />
             <Text weight="700">Objectifs ajustés pour la prochaine fois</Text>
           </Row>
-          {summary.progressed.map((p) => (
-            <Text key={p.name} color="textMuted">
-              {p.name} : {p.from} → {p.to} {p.unit === 'seconds' ? 's' : 'rép.'}
+          {summary.progressed.map((p, i) => (
+            <Text key={i} color="textMuted">
+              {p.name} : {p.from} → {p.to} {unitText(p.unit)}
             </Text>
           ))}
         </Card>

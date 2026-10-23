@@ -9,7 +9,7 @@ import { formatDay, levelForXp, localDate } from '@/data/util';
 import { history, personalRecords } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
 import { CalendarHeatmap, ChartCard, ColumnChart, compact, DataTable, LineChart, StatTile } from '@/ui/charts';
-import { Card, Chip, EmptyState, ProgressBar, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { Card, Chip, EmptyState, ProgressBar, Row, Screen, SectionTitle, Segmented, Text } from '@/ui/primitives';
 
 const PERIODS = [
   { weeks: 4, label: '4 sem.' },
@@ -25,6 +25,7 @@ export default function Progress() {
   const { colors } = useTheme();
   const [weeks, setWeeks] = useState(12);
   const [exercise, setExercise] = useState<string | null>(null);
+  const [metric, setMetric] = useState<'reps' | 'load'>('reps');
   const today = localDate();
 
   // the period filter scopes every chart and tile below it
@@ -45,7 +46,9 @@ export default function Progress() {
   const { data: series } = useLoad(async (d) => (chosen ? exerciseSeries(d, chosen, weeks) : []), [chosen, weeks]);
 
   const lvl = levelForXp(data?.xp ?? 0);
-  const unit = chosenEx?.default_unit === 'seconds' ? 's' : 'rép.';
+  const hasLoad = (series ?? []).some((p) => (p.bestLoad ?? 0) > 0);
+  const showLoad = hasLoad && metric === 'load';
+  const unit = showLoad ? 'kg' : chosenEx?.default_unit === 'seconds' ? 's' : 'rép.';
   const hasData = (data?.totals.sessions ?? 0) > 0;
   const heatWeeks = periodWeeks(Math.min(weeks, 26));
 
@@ -110,16 +113,34 @@ export default function Progress() {
                 <Chip key={e.id} label={e.name} selected={chosen === e.id} onPress={() => setExercise(e.id)} />
               ))}
             </Row>
+            {hasLoad ? (
+              <Segmented
+                label="Mesure"
+                value={metric}
+                onChange={setMetric}
+                options={[
+                  { value: 'reps', label: chosenEx?.default_unit === 'seconds' ? 'Durée' : 'Répétitions' },
+                  { value: 'load', label: 'Lest (kg)' },
+                ]}
+              />
+            ) : null}
             {series && series.length ? (
               <>
                 <LineChart
                   area
                   labels={series.map((p) => short(p.date))}
-                  titles={series.map((p) => `${formatDay(p.date)} · ${p.sets} série${p.sets > 1 ? 's' : ''}, total ${p.total} ${unit}${p.pr ? ' · record' : ''}`)}
-                  series={[{ key: 'best', name: chosenEx?.name ?? '', color: colors.accent, values: series.map((p) => p.best), markers: series.map((p) => p.pr) }]}
+                  titles={series.map((p) => `${formatDay(p.date)} · ${p.sets} série${p.sets > 1 ? 's' : ''}${p.bestLoad ? ` · lest ${p.bestLoad} kg` : ''}${p.pr ? ' · record' : ''}`)}
+                  series={[
+                    showLoad
+                      ? { key: 'load', name: `${chosenEx?.name ?? ''} (lest)`, color: colors.accent, values: series.map((p) => p.bestLoad) }
+                      : { key: 'best', name: chosenEx?.name ?? '', color: colors.accent, values: series.map((p) => p.best), markers: series.map((p) => p.pr) },
+                  ]}
                   describe={(v) => `${v} ${unit}`}
                 />
-                <DataTable head={['Date', 'Meilleure', 'Total', 'Séries']} rows={series.map((p) => [short(p.date), `${p.best}${p.pr ? ' ★' : ''}`, p.total, p.sets])} />
+                <DataTable
+                  head={hasLoad ? ['Date', 'Meilleure', 'Lest', 'Séries'] : ['Date', 'Meilleure', 'Total', 'Séries']}
+                  rows={series.map((p) => [short(p.date), `${p.best}${p.pr ? ' ★' : ''}`, hasLoad ? (p.bestLoad != null ? `${p.bestLoad} kg` : '—') : p.total, p.sets])}
+                />
               </>
             ) : (
               <Text variant="sm" color="textMuted">
@@ -159,7 +180,7 @@ export default function Progress() {
             </Text>
           </Row>
           <Text weight="700">
-            {p.value} {p.metric === 'seconds' ? 's' : 'rép.'}
+            {p.metric === 'load_kg' ? `+${p.value} kg` : `${p.value} ${p.metric === 'seconds' ? 's' : 'rép.'}`}
           </Text>
         </Row>
       ))}

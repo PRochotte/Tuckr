@@ -2,21 +2,10 @@
 // Catalog ids are stable slugs (ex.*, eq.*, mu.*, ob.*, tr.*, ti.*) so exports merge across phones.
 import type { SQLiteDatabase } from 'expo-sqlite';
 
-type Cat = 'strength' | 'flexibility' | 'balance' | 'cardio' | 'skill' | 'other';
-type Ex = {
-  slug: string;
-  name: string;
-  cat: Cat;
-  disc: string;
-  diff: number;
-  unit?: 'reps' | 'seconds';
-  q: [number, number, number, number]; // strength, flexibility, cardio, balance
-  mu: string[];
-  eq?: string[]; // all required; '|' inside one entry = alternatives
-  desc: string;
-  cues: string[];
-  uni?: boolean;
-};
+import { EXTRA_EQUIPMENT, EXTRA_EXERCISES, EXTRA_OBJECTIVES, EXTRA_TREE, OBJECTIVE_OVERRIDES } from './catalog/extra';
+import { TRACKS } from './catalog/tracks';
+import type { Ex, Objective } from './catalog/types';
+
 
 export const MUSCLES: [string, string, 'upper' | 'core' | 'lower'][] = [
   ['chest', 'Pectoraux', 'upper'],
@@ -132,7 +121,7 @@ const TREE: [string, string][] = [
   ['pike-stretch', 'bridge'],
 ];
 
-export const OBJECTIVES: { slug: string; name: string; kind: 'skill' | 'discipline' | 'quality'; ladder: string[] }[] = [
+export const OBJECTIVES: Objective[] = [
   { slug: 'push-up', name: 'Pompes', kind: 'skill', ladder: ['wall-push-up', 'incline-push-up', 'knee-push-up', 'push-up', 'diamond-push-up', 'archer-push-up', 'one-arm-push-up'] },
   { slug: 'pull-up', name: 'Tractions', kind: 'skill', ladder: ['dead-hang', 'scapular-pull', 'australian-row', 'negative-pull-up', 'band-pull-up', 'pull-up', 'archer-pull-up'] },
   { slug: 'dip', name: 'Dips', kind: 'skill', ladder: ['bench-dip', 'dip', 'ring-dip'] },
@@ -144,125 +133,79 @@ export const OBJECTIVES: { slug: string; name: string; kind: 'skill' | 'discipli
   { slug: 'cardio', name: 'Cardio', kind: 'quality', ladder: ['jumping-jack', 'mountain-climber', 'jump-rope', 'burpee'] },
 ];
 
-// ---- mini coach: tracks and tiers (paliers)
-type Crit = { ex: string; sets: number; target: number; sessions: number };
-export type TierSeed = { tier: number; name: string; key: string[]; crit: Crit[]; advice: string };
-export const TRACKS: { slug: string; name: string; tiers: TierSeed[] }[] = [
-  {
-    slug: 'push',
-    name: 'Poussée',
-    tiers: [
-      { tier: 1, name: 'Premiers appuis', key: ['wall-push-up'], crit: [{ ex: 'wall-push-up', sets: 3, target: 15, sessions: 2 }], advice: 'Contrôle la descente, deux secondes pour descendre.' },
-      { tier: 2, name: 'Plan incliné', key: ['incline-push-up', 'bench-dip'], crit: [{ ex: 'incline-push-up', sets: 3, target: 12, sessions: 2 }], advice: 'Baisse la hauteur du support quand 12 répétitions deviennent faciles.' },
-      { tier: 3, name: 'Genoux au sol', key: ['knee-push-up', 'bench-dip'], crit: [{ ex: 'knee-push-up', sets: 3, target: 12, sessions: 2 }], advice: 'Garde les hanches alignées, sinon la répétition ne compte pas.' },
-      { tier: 4, name: 'La vraie pompe', key: ['push-up'], crit: [{ ex: 'push-up', sets: 3, target: 10, sessions: 2 }], advice: 'Si tu bloques à 5, termine la série sur les genoux.' },
-      { tier: 5, name: 'Volume', key: ['push-up', 'diamond-push-up', 'dip'], crit: [{ ex: 'push-up', sets: 3, target: 20, sessions: 2 }, { ex: 'diamond-push-up', sets: 3, target: 8, sessions: 1 }], advice: 'Le volume construit la base des mouvements avancés.' },
-      { tier: 6, name: 'Décliné', key: ['decline-push-up', 'dip'], crit: [{ ex: 'decline-push-up', sets: 3, target: 12, sessions: 2 }], advice: 'Monte les pieds progressivement.' },
-      { tier: 7, name: 'Unilatéral', key: ['archer-push-up', 'pseudo-planche-push-up'], crit: [{ ex: 'archer-push-up', sets: 3, target: 6, sessions: 2 }], advice: 'Compte les répétitions par côté.' },
-      { tier: 8, name: 'Un bras', key: ['one-arm-push-up'], crit: [{ ex: 'one-arm-push-up', sets: 3, target: 3, sessions: 2 }], advice: 'Pieds plus écartés pour commencer.' },
-    ],
-  },
-  {
-    slug: 'pull',
-    name: 'Tirage',
-    tiers: [
-      { tier: 1, name: 'Tenir la barre', key: ['dead-hang'], crit: [{ ex: 'dead-hang', sets: 3, target: 30, sessions: 2 }], advice: 'La prise vient vite, sois régulier.' },
-      { tier: 2, name: 'Rowing', key: ['australian-row', 'scapular-pull'], crit: [{ ex: 'australian-row', sets: 3, target: 12, sessions: 2 }], advice: 'Plus le corps est horizontal, plus c’est dur.' },
-      { tier: 3, name: 'Négatives', key: ['negative-pull-up', 'australian-row'], crit: [{ ex: 'negative-pull-up', sets: 3, target: 5, sessions: 2 }], advice: 'Vise cinq secondes de descente.' },
-      { tier: 4, name: 'Avec aide', key: ['band-pull-up', 'negative-pull-up'], crit: [{ ex: 'band-pull-up', sets: 3, target: 8, sessions: 2 }], advice: 'Passe à un élastique plus fin dès que possible.' },
-      { tier: 5, name: 'Première traction', key: ['pull-up', 'chin-up'], crit: [{ ex: 'pull-up', sets: 3, target: 5, sessions: 2 }], advice: 'Une seule traction propre vaut mieux que trois avec élan.' },
-      { tier: 6, name: 'Volume', key: ['pull-up', 'chin-up'], crit: [{ ex: 'pull-up', sets: 3, target: 10, sessions: 2 }], advice: 'Ajoute une série avant d’ajouter des répétitions.' },
-      { tier: 7, name: 'Traction en L', key: ['l-sit-pull-up', 'pull-up'], crit: [{ ex: 'l-sit-pull-up', sets: 3, target: 6, sessions: 2 }], advice: 'Le gainage fait la moitié du travail.' },
-      { tier: 8, name: 'Archer', key: ['archer-pull-up'], crit: [{ ex: 'archer-pull-up', sets: 3, target: 4, sessions: 2 }], advice: 'Base solide pour le muscle-up et la traction à un bras.' },
-    ],
-  },
-  {
-    slug: 'legs',
-    name: 'Jambes',
-    tiers: [
-      { tier: 1, name: 'Squat', key: ['squat', 'glute-bridge'], crit: [{ ex: 'squat', sets: 3, target: 20, sessions: 2 }], advice: 'Descends aussi bas que tes talons le permettent.' },
-      { tier: 2, name: 'Fentes', key: ['lunge', 'glute-bridge'], crit: [{ ex: 'lunge', sets: 3, target: 12, sessions: 2 }], advice: 'Répétitions par jambe.' },
-      { tier: 3, name: 'Squat fendu', key: ['split-squat', 'calf-raise'], crit: [{ ex: 'split-squat', sets: 3, target: 12, sessions: 2 }], advice: 'Ralentis la descente.' },
-      { tier: 4, name: 'Bulgare', key: ['bulgarian-split-squat', 'jump-squat'], crit: [{ ex: 'bulgarian-split-squat', sets: 3, target: 10, sessions: 2 }], advice: 'Tiens des sacs à dos chargés pour ajouter du poids.' },
-      { tier: 5, name: 'Crevette', key: ['shrimp-squat'], crit: [{ ex: 'shrimp-squat', sets: 3, target: 6, sessions: 2 }], advice: 'Pose un coussin sous le genou.' },
-      { tier: 6, name: 'Pistol', key: ['pistol-squat'], crit: [{ ex: 'pistol-squat', sets: 3, target: 5, sessions: 2 }], advice: 'Commence sur une marche pour la jambe libre.' },
-    ],
-  },
-  {
-    slug: 'core',
-    name: 'Gainage',
-    tiers: [
-      { tier: 1, name: 'Bases', key: ['dead-bug', 'plank'], crit: [{ ex: 'plank', sets: 3, target: 30, sessions: 2 }], advice: 'Respire pendant la planche.' },
-      { tier: 2, name: 'Planche solide', key: ['plank'], crit: [{ ex: 'plank', sets: 3, target: 60, sessions: 2 }], advice: 'Serre les fessiers.' },
-      { tier: 3, name: 'Hollow', key: ['hollow-hold'], crit: [{ ex: 'hollow-hold', sets: 3, target: 30, sessions: 2 }], advice: 'Plie les genoux si le bas du dos décolle.' },
-      { tier: 4, name: 'Suspendu', key: ['knee-raise', 'hollow-hold'], crit: [{ ex: 'knee-raise', sets: 3, target: 12, sessions: 2 }], advice: 'Pas de balancier.' },
-      { tier: 5, name: 'Jambes tendues', key: ['hanging-leg-raise'], crit: [{ ex: 'hanging-leg-raise', sets: 3, target: 10, sessions: 2 }], advice: 'Monte lentement, descends encore plus lentement.' },
-      { tier: 6, name: 'L-sit', key: ['l-sit'], crit: [{ ex: 'l-sit', sets: 3, target: 15, sessions: 2 }], advice: 'Une jambe pliée pour commencer.' },
-    ],
-  },
-  {
-    slug: 'balance',
-    name: 'Équilibre',
-    tiers: [
-      { tier: 1, name: 'Épaules fortes', key: ['pike-push-up'], crit: [{ ex: 'pike-push-up', sets: 3, target: 8, sessions: 2 }], advice: 'Hanches bien hautes.' },
-      { tier: 2, name: 'Contre le mur', key: ['wall-plank-hold', 'crow-pose'], crit: [{ ex: 'wall-plank-hold', sets: 3, target: 30, sessions: 2 }], advice: 'Monte un peu plus haut le long du mur à chaque séance.' },
-      { tier: 3, name: 'Poirier au mur', key: ['wall-handstand', 'crow-pose'], crit: [{ ex: 'wall-handstand', sets: 3, target: 45, sessions: 2 }], advice: 'Ventre face au mur pour un alignement propre.' },
-      { tier: 4, name: 'Équilibre libre', key: ['handstand'], crit: [{ ex: 'handstand', sets: 5, target: 10, sessions: 2 }], advice: 'Beaucoup d’essais courts valent mieux que peu de longs.' },
-    ],
-  },
-];
-
 const now = () => new Date().toISOString();
 
+const ALL_EXERCISES: Ex[] = [...E, ...EXTRA_EXERCISES];
+const ALL_TREE: [string, string][] = [...TREE, ...EXTRA_TREE];
+const ALL_OBJECTIVES: Objective[] = [...OBJECTIVES, ...EXTRA_OBJECTIVES].map((o) => ({ ...o, ladder: OBJECTIVE_OVERRIDES[o.slug] ?? o.ladder }));
+
+// Writes (or refreshes) the bundled catalogue. Safe to run again on an existing database: catalogue rows are
+// upserted by their stable ids, user-made rows (custom exercises, progress, logs) are never touched.
 export async function seedCatalog(db: SQLiteDatabase) {
   const t = now();
   for (const [slug, name, region] of MUSCLES) {
     await db.runAsync('insert or ignore into muscles (id, slug, name, body_region) values (?, ?, ?, ?)', `mu.${slug}`, slug, name, region);
   }
-  for (const [slug, name] of EQUIPMENT) {
-    await db.runAsync('insert or ignore into equipment (id, slug, name) values (?, ?, ?)', `eq.${slug}`, slug, name);
+  for (const [slug, name] of [...EQUIPMENT, ...EXTRA_EQUIPMENT]) {
+    await db.runAsync('insert into equipment (id, slug, name) values (?, ?, ?) on conflict(id) do update set name = excluded.name', `eq.${slug}`, slug, name);
   }
-  for (const e of E) {
+  for (const e of ALL_EXERCISES) {
     const id = `ex.${e.slug}`;
     await db.runAsync(
-      `insert or ignore into exercises (id, slug, name, description, cues, category, discipline, difficulty, default_unit, unilateral,
+      `insert into exercises (id, slug, name, description, cues, category, discipline, difficulty, default_unit, unilateral,
         score_strength, score_flexibility, score_cardio, score_balance, created_at, updated_at)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict(id) do update set name = excluded.name, description = excluded.description, cues = excluded.cues,
+         category = excluded.category, discipline = excluded.discipline, difficulty = excluded.difficulty,
+         default_unit = excluded.default_unit, unilateral = excluded.unilateral, score_strength = excluded.score_strength,
+         score_flexibility = excluded.score_flexibility, score_cardio = excluded.score_cardio, score_balance = excluded.score_balance,
+         updated_at = excluded.updated_at`,
       id, e.slug, e.name, e.desc, JSON.stringify(e.cues), e.cat, e.disc, e.diff, e.unit ?? 'reps', e.uni ? 1 : 0,
       e.q[0], e.q[1], e.q[2], e.q[3], t, t,
     );
+    await db.runAsync('delete from exercise_muscles where exercise_id = ?', id);
     for (const [i, m] of e.mu.entries()) {
       await db.runAsync('insert or ignore into exercise_muscles (exercise_id, muscle_id, is_primary) values (?, ?, ?)', id, `mu.${m}`, i < 2 ? 1 : 0);
     }
+    await db.runAsync('delete from exercise_equipment where exercise_id = ?', id);
     for (const [group, entry] of (e.eq ?? []).entries()) {
       for (const alt of entry.split('|')) {
         await db.runAsync('insert or ignore into exercise_equipment (exercise_id, equipment_id, equipment_group) values (?, ?, ?)', id, `eq.${alt}`, group);
       }
     }
   }
-  for (const [a, b] of TREE) {
+  await db.runAsync("delete from exercise_progressions where easier_id like 'ex.%' and harder_id like 'ex.%'");
+  for (const [a, b] of ALL_TREE) {
     await db.runAsync('insert or ignore into exercise_progressions (easier_id, harder_id) values (?, ?)', `ex.${a}`, `ex.${b}`);
   }
-  for (const o of OBJECTIVES) {
+  for (const o of ALL_OBJECTIVES) {
     const id = `ob.${o.slug}`;
-    await db.runAsync('insert or ignore into objectives (id, slug, name, kind) values (?, ?, ?, ?)', id, o.slug, o.name, o.kind);
+    await db.runAsync('insert into objectives (id, slug, name, kind) values (?, ?, ?, ?) on conflict(id) do update set name = excluded.name, kind = excluded.kind', id, o.slug, o.name, o.kind);
+    await db.runAsync('delete from objective_exercises where objective_id = ?', id);
     for (const [i, ex] of o.ladder.entries()) {
       await db.runAsync('insert or ignore into objective_exercises (objective_id, exercise_id, step) values (?, ?, ?)', id, `ex.${ex}`, i + 1);
     }
   }
   for (const [pos, tr] of TRACKS.entries()) {
     const trackId = `tr.${tr.slug}`;
-    await db.runAsync('insert or ignore into coach_tracks (id, slug, name, position) values (?, ?, ?, ?)', trackId, tr.slug, tr.name, pos);
+    await db.runAsync(
+      'insert into coach_tracks (id, slug, name, position) values (?, ?, ?, ?) on conflict(id) do update set name = excluded.name, position = excluded.position',
+      trackId, tr.slug, tr.name, pos,
+    );
     for (const ti of tr.tiers) {
       await db.runAsync(
-        'insert or ignore into coach_tiers (id, track_id, tier, name, key_exercise_ids, criteria, advice) values (?, ?, ?, ?, ?, ?, ?)',
+        `insert into coach_tiers (id, track_id, tier, name, key_exercise_ids, criteria, advice) values (?, ?, ?, ?, ?, ?, ?)
+         on conflict(id) do update set name = excluded.name, key_exercise_ids = excluded.key_exercise_ids,
+           criteria = excluded.criteria, advice = excluded.advice`,
         `ti.${tr.slug}.${ti.tier}`, trackId, ti.tier, ti.name,
         JSON.stringify(ti.key.map((k) => `ex.${k}`)),
-        JSON.stringify(ti.crit.map((c) => ({ exercise_id: `ex.${c.ex}`, sets: c.sets, target: c.target, sessions: c.sessions }))),
+        JSON.stringify(ti.crit.map((c) => ({ exercise_id: `ex.${c.ex}`, sets: c.sets, target: c.target, sessions: c.sessions, ...(c.load ? { load: c.load } : {}) }))),
         ti.advice,
       );
     }
+    // a track that got shorter must not leave tiers behind
+    await db.runAsync('delete from coach_tiers where track_id = ? and tier > ?', trackId, tr.tiers.length);
   }
 }
 
-export const EXERCISE_COUNT = E.length;
+export const EXERCISE_COUNT = ALL_EXERCISES.length;

@@ -160,8 +160,8 @@ export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId:
   const id = uuid();
   await db.runAsync(
     `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-       rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal')`,
     id, routineId, pos + 1, it.exercise_id, null, it.unit, it.sets_min, it.sets_max, it.target_min, it.target_max,
     it.rest_seconds, null, 0, 'none', null, null, null,
   );
@@ -171,7 +171,7 @@ export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId:
 
 export type ItemFields = Pick<
   RoutineItem,
-  'unit' | 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'rest_seconds' | 'superset_group' | 'inner_rest_seconds' | 'eccentric' | 'resistance' | 'load_kg' | 'rpe_target' | 'notes'
+  'unit' | 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'rest_seconds' | 'superset_group' | 'inner_rest_seconds' | 'eccentric' | 'resistance' | 'load_kg' | 'rpe_target' | 'notes' | 'style'
 >;
 
 export function validateItem(f: ItemFields): string | null {
@@ -186,12 +186,18 @@ export function validateItem(f: ItemFields): string | null {
 export async function updateItem(db: SQLiteDatabase, itemId: string, f: ItemFields) {
   const err = validateItem(f);
   if (err) throw new Error(err);
+  const before = await db.getFirstAsync<{ exercise_id: string; resistance: string; load_kg: number | null }>('select exercise_id, resistance, load_kg from routine_items where id = ?', itemId);
+  const load = f.resistance === 'none' || f.resistance === 'band' ? null : f.load_kg;
   await db.runAsync(
     `update routine_items set unit = ?, sets_min = ?, sets_max = ?, target_min = ?, target_max = ?, rest_seconds = ?, superset_group = ?,
-       inner_rest_seconds = ?, eccentric = ?, resistance = ?, load_kg = ?, rpe_target = ?, notes = ? where id = ?`,
+       inner_rest_seconds = ?, eccentric = ?, resistance = ?, load_kg = ?, rpe_target = ?, notes = ?, style = ? where id = ?`,
     f.unit, f.sets_min, f.sets_max, f.target_min, f.target_max, f.rest_seconds, f.superset_group,
-    f.inner_rest_seconds, f.eccentric, f.resistance, f.resistance === 'none' || f.resistance === 'band' ? null : f.load_kg, f.rpe_target, f.notes?.trim() || null, itemId,
+    f.inner_rest_seconds, f.eccentric, f.resistance, load, f.rpe_target, f.notes?.trim() || null, f.style ?? 'normal', itemId,
   );
+  // a load set by hand wins over the load the progression had reached
+  if (before && (before.load_kg !== load || before.resistance !== f.resistance)) {
+    await db.runAsync('update exercise_progress set next_load = null where exercise_id = ?', before.exercise_id);
+  }
   // a changed range resets the remembered next target into the new range on the next session (getWorkout clamps it)
   const r = await db.getFirstAsync<{ routine_id: string }>('select routine_id from routine_items where id = ?', itemId);
   if (r) await refreshEstimate(db, r.routine_id);
@@ -230,7 +236,9 @@ export async function getItem(db: SQLiteDatabase, itemId: string) {
 
 export const SUPERSET_LABELS = ['A', 'B', 'C', 'D'];
 
-export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'unit' | 'rest_seconds' | 'resistance' | 'load_kg' | 'eccentric' | 'superset_group' | 'rpe_target'>) {
+export const STYLE_LABEL: Record<RoutineItem['style'], string> = { normal: 'Normal', explosive: 'Explosif', pause: 'Pause en bas' };
+
+export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'unit' | 'rest_seconds' | 'resistance' | 'load_kg' | 'eccentric' | 'superset_group' | 'rpe_target'> & { style?: RoutineItem['style'] }) {
   const u = it.unit === 'seconds' ? 's' : 'rép.';
   const sets = it.sets_min === it.sets_max ? `${it.sets_max}` : `${it.sets_min}–${it.sets_max}`;
   const target = it.target_min === it.target_max ? `${it.target_max}` : `${it.target_min}–${it.target_max}`;
@@ -238,6 +246,7 @@ export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'tar
   if (it.resistance === 'weight' && it.load_kg) parts.push(`+${it.load_kg} kg`);
   if (it.resistance === 'counterweight' && it.load_kg) parts.push(`aide ${it.load_kg} kg`);
   if (it.resistance === 'band') parts.push('élastique');
+  if (it.style && it.style !== 'normal') parts.push(STYLE_LABEL[it.style].toLowerCase());
   if (it.eccentric) parts.push('excentrique');
   if (it.rpe_target) parts.push(`RPE ${it.rpe_target}`);
   if (it.superset_group != null) parts.push(`superset ${SUPERSET_LABELS[it.superset_group] ?? it.superset_group}`);

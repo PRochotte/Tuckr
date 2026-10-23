@@ -3,8 +3,10 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { addDays, daysBetween, localDate, nowIso, uuid } from '@/data/util';
+import { EMPTY_QUIZ, type QuizAnswers } from './quiz';
 
-export type Criterion = { exercise_id: string; sets: number; target: number; sessions: number };
+// `load`: minimum added weight in kg for a set to count (weighted tiers)
+export type Criterion = { exercise_id: string; sets: number; target: number; sessions: number; load?: number };
 export type TierRow = { id: string; track_id: string; tier: number; name: string; key_exercise_ids: string; criteria: string; advice: string | null };
 export type TrackState = {
   track_id: string;
@@ -64,17 +66,20 @@ async function tierProgress(db: SQLiteDatabase, trackId: string, tier: TierRow):
   const criteria: Criterion[] = JSON.parse(tier.criteria);
   let total = 0;
   for (const c of criteria) {
-    const rows = await db.getAllAsync<{ session: string; value: number }>(
-      `select w.id as session, s.value from set_logs s join workout_sessions w on w.id = s.workout_session_id
+    const rows = await db.getAllAsync<{ session: string; value: number; load_kg: number | null }>(
+      `select w.id as session, s.value, s.load_kg from set_logs s join workout_sessions w on w.id = s.workout_session_id
        where s.exercise_id = ? and w.status = 'finished' and w.ended_at >= ?`,
       c.exercise_id, since,
     );
+    // a set's credit: reps (or seconds) towards the target, scaled by the load when the tier asks for added weight
+    const credit = (r: { value: number; load_kg: number | null }) =>
+      Math.min(1, r.value / c.target) * (c.load ? Math.min(1, Math.max(0, r.load_kg ?? 0) / c.load) : 1);
     const bySession = new Map<string, number[]>();
-    for (const r of rows) bySession.set(r.session, [...(bySession.get(r.session) ?? []), r.value]);
+    for (const r of rows) bySession.set(r.session, [...(bySession.get(r.session) ?? []), credit(r)]);
     // a session's score: its best `sets` sets, each as a fraction of the target (1 = criterion met)
     const scores = [...bySession.values()].map((vals) => {
       const best = vals.sort((a, b) => b - a).slice(0, c.sets);
-      return best.reduce((sum, v) => sum + Math.min(1, v / c.target), 0) / c.sets;
+      return best.reduce((sum, v) => sum + v, 0) / c.sets;
     });
     const qualifying = scores.filter((s) => s >= 1).length;
     const bestPartial = Math.max(0, ...scores.filter((s) => s < 1));
@@ -176,4 +181,25 @@ export async function getMessages(db: SQLiteDatabase, onlyNew = false) {
 
 export async function setMessageStatus(db: SQLiteDatabase, id: string, status: 'read' | 'dismissed') {
   await db.runAsync('update coach_messages set status = ? where id = ?', status, id);
+}
+
+// The coach follows exactly these tracks after a re-check: placed tracks are updated, others dropped.
+export async function replaceTracks(db: SQLiteDatabase, tiers: Record<string, number>, quiz: QuizAnswers) {
+  await db.withTransactionAsync(async () => {
+    await placeTracks(db, tiers, 'quiz');
+    const keep = Object.keys(tiers).map((s) => `tr.${s}`);
+    await db.runAsync(`delete from user_tracks where track_id not in (${keep.map(() => '?').join(', ')})`, ...keep);
+    await db.runAsync('insert into assessments (id, taken_at, answers) values (?, ?, ?)', uuid(), nowIso(), JSON.stringify({ quiz, tiers }));
+  });
+}
+
+// Last level-check answers, to prefill the next re-check (older assessments stored only tiers).
+export async function lastQuiz(db: SQLiteDatabase): Promise<QuizAnswers> {
+  const row = await db.getFirstAsync<{ answers: string }>('select answers from assessments order by taken_at desc limit 1');
+  try {
+    const parsed = row ? JSON.parse(row.answers) : null;
+    return parsed?.quiz ? { ...EMPTY_QUIZ, ...parsed.quiz } : EMPTY_QUIZ;
+  } catch {
+    return EMPTY_QUIZ;
+  }
 }

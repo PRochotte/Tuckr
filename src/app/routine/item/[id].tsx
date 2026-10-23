@@ -35,6 +35,7 @@ export default function ItemEditor() {
     load_kg: item.load_kg,
     rpe_target: item.rpe_target,
     notes: item.notes,
+    style: item.style ?? 'normal',
   };
   const set = (patch: Partial<ItemFields>) => {
     const next = { ...f, ...patch };
@@ -158,6 +159,35 @@ export default function ItemEditor() {
           placeholder="Ex. 10"
         />
       ) : null}
+
+      {f.resistance === 'weight' ? (
+        <Text variant="xs" color="textMuted">
+          Quand tu atteins le haut de la fourchette deux séances de suite, la charge monte de 2,5 kg et les répétitions repartent du bas.
+        </Text>
+      ) : f.resistance === 'counterweight' ? (
+        <Text variant="xs" color="textMuted">
+          Quand tu atteins le haut de la fourchette deux séances de suite, l’aide baisse de 2,5 kg.
+        </Text>
+      ) : null}
+
+      <SectionTitle>Style d’exécution</SectionTitle>
+      <Segmented
+        label="Style d’exécution"
+        value={f.style}
+        onChange={(style) => set({ style })}
+        options={[
+          { value: 'normal', label: 'Normal' },
+          { value: 'explosive', label: 'Explosif' },
+          { value: 'pause', label: 'Pause' },
+        ]}
+      />
+      <Text variant="xs" color="textMuted">
+        {f.style === 'explosive'
+          ? 'Phase de poussée ou de tirage le plus vite possible, descente contrôlée.'
+          : f.style === 'pause'
+            ? 'Deux secondes d’arrêt en bas de chaque répétition, sans rebond.'
+            : 'Tempo habituel, contrôlé.'}
+      </Text>
 
       <SectionTitle>Options</SectionTitle>
       <Card>

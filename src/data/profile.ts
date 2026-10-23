@@ -19,6 +19,7 @@ export async function updateProfile(db: SQLiteDatabase, fields: Partial<Pick<Pro
 export type OnboardingAnswers = {
   name: string;
   tiers: Record<string, number>; // track slug -> tier
+  quiz?: unknown; // raw level-check answers, kept for the next re-check
   location: { name: string; kind: 'home' | 'gym' | 'park' | 'other'; equipment: string[] };
   objectives: string[]; // objective slugs
   weekdays: number[];
@@ -33,7 +34,7 @@ export async function completeOnboarding(db: SQLiteDatabase, a: OnboardingAnswer
       'update profile set display_name = ?, experience = ?, onboarding_done = 1, updated_at = ? where id = 1',
       a.name.trim() || null, experienceFromTiers(a.tiers), t,
     );
-    await db.runAsync('insert into assessments (id, taken_at, answers) values (?, ?, ?)', uuid(), t, JSON.stringify(a.tiers));
+    await db.runAsync('insert into assessments (id, taken_at, answers) values (?, ?, ?)', uuid(), t, JSON.stringify({ quiz: a.quiz ?? null, tiers: a.tiers }));
     await placeTracks(db, a.tiers, 'quiz');
 
     const locId = uuid();

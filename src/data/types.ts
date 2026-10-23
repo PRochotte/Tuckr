@@ -47,6 +47,7 @@ export type RoutineItem = {
   load_kg: number | null;
   rpe_target: number | null;
   notes: string | null;
+  style: 'normal' | 'explosive' | 'pause';
 };
 
 export type Routine = {

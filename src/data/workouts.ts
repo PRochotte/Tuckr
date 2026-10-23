@@ -6,7 +6,8 @@ import type { RoutineItem } from './types';
 import { daysBetween, localDate, nowIso, uuid } from './util';
 
 export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
-export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null };
+// load_kg: added weight (> 0) or assistance (< 0) actually used for the set
+export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null; load_kg: number | null };
 
 export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string; plannedSessionId?: string | null }): Promise<string> {
   // resume an unfinished session for the same routine instead of opening a second one
@@ -31,8 +32,11 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   );
   if (!session) return null;
   const { items } = session.routine_id ? await getRoutineWithItems(db, session.routine_id) : { items: [] };
-  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null }>('select exercise_id, next_target from exercise_progress');
+  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null }>(
+    'select exercise_id, next_target, next_load from exercise_progress',
+  );
   const next = new Map(progress.map((p) => [p.exercise_id, p.next_target]));
+  const nextLoad = new Map(progress.map((p) => [p.exercise_id, p.next_load]));
   // deload week of the program this session belongs to: half the sets, same targets
   const ctx = await db.getFirstAsync<{ start_date: string | null; deload_every_weeks: number | null; scheduled_on: string }>(
     `select j.start_date, j.deload_every_weeks, p.scheduled_on from workout_sessions w
@@ -43,20 +47,34 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   const deload = !!ctx?.deload_every_weeks && week > 0 && week % ctx.deload_every_weeks === 0;
   const plan: PlanItem[] = items.map((i) => {
     const sets = deload ? Math.max(1, Math.ceil(i.sets_max / 2)) : i.sets_max;
-    return { ...i, sets_max: sets, sets_min: Math.min(i.sets_min, sets), next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max) };
+    // weighted or assisted items start from the load the progression reached last time
+    const loaded = i.resistance === 'weight' || i.resistance === 'counterweight';
+    const load = loaded ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
+    return {
+      ...i,
+      load_kg: load,
+      sets_max: sets,
+      sets_min: Math.min(i.sets_min, sets),
+      next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max),
+    };
   });
-  const sets = await db.getAllAsync<LoggedSet>('select exercise_id, routine_item_id, set_no, value, unit, rpe from set_logs where workout_session_id = ? order by logged_at', sessionId);
+  const sets = await db.getAllAsync<LoggedSet>(
+    'select exercise_id, routine_item_id, set_no, value, unit, rpe, load_kg from set_logs where workout_session_id = ? order by logged_at',
+    sessionId,
+  );
   return { session, plan, sets, deload, week };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null) {
-  const load = item.resistance === 'weight' ? item.load_kg : item.resistance === 'counterweight' && item.load_kg ? -item.load_kg : null;
+// `loadKg`: the load actually used for this set, when the user changed it in the player
+export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null, loadKg?: number | null) {
+  const kg = loadKg ?? item.load_kg;
+  const load = item.resistance === 'weight' ? kg : item.resistance === 'counterweight' && kg != null ? -kg : null;
   await db.runAsync(
     `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, rpe, logged_at)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, logged_at = excluded.logged_at`,
+     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, load_kg = excluded.load_kg, logged_at = excluded.logged_at`,
     uuid(), sessionId, item.id, item.exercise_id, setNo, item.unit, item.next_target, value, load, item.eccentric, rpe, nowIso(),
   );
 }
@@ -99,6 +117,20 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       const hit = values.length >= item.sets_min && values.every((v) => v >= item.next_target) && logged.every((s) => s.rpe == null || s.rpe <= 8);
       const missed = values.some((v) => v < item.target_min);
       let mastered = false;
+      let loadStepped = false;
+      // weighted / assisted: the load actually used (heaviest added weight, lightest assistance)
+      const weighted = item.resistance === 'weight';
+      const assisted = item.resistance === 'counterweight';
+      const loads = logged.map((s) => s.load_kg).filter((v): v is number => v != null);
+      let usedLoad: number | null = weighted
+        ? loads.length
+          ? Math.max(...loads)
+          : item.load_kg
+        : assisted
+          ? loads.length
+            ? Math.min(...loads.map((v) => -v))
+            : item.load_kg
+          : null;
       if (hit) {
         fail = 0;
         if (next < item.target_max) {
@@ -106,7 +138,15 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
           success = 0;
         } else {
           success += 1;
-          if (success >= 2) mastered = true;
+          if (success >= 2 && (weighted || assisted) && usedLoad != null) {
+            // top of the range twice: more weight (or less help), reps start again from the bottom
+            const before = usedLoad;
+            usedLoad = weighted ? before + 2.5 : Math.max(0, before - 2.5);
+            next = item.target_min;
+            success = 0;
+            summary.progressed.push({ name: item.exercise_name, from: before, to: usedLoad, unit: weighted ? 'kg' : 'kg d’aide' });
+            loadStepped = true;
+          } else if (success >= 2) mastered = true;
         }
       } else if (missed) {
         success = 0;
@@ -119,14 +159,14 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       const span = Math.max(1, item.target_max - item.target_min);
       const mastery = mastered ? 5 : Math.min(4, Math.round((4 * (next - item.target_min)) / span));
       await db.runAsync(
-        `insert into exercise_progress (exercise_id, mastery, is_mastered, next_sets, next_target, streak_success, streak_fail, last_done_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into exercise_progress (exercise_id, mastery, is_mastered, next_sets, next_target, next_load, streak_success, streak_fail, last_done_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict(exercise_id) do update set mastery = excluded.mastery, is_mastered = max(is_mastered, excluded.is_mastered),
-           next_target = excluded.next_target, streak_success = excluded.streak_success, streak_fail = excluded.streak_fail,
-           last_done_at = excluded.last_done_at, updated_at = excluded.updated_at`,
-        item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, success, fail, t, t,
+           next_target = excluded.next_target, next_load = coalesce(excluded.next_load, next_load), streak_success = excluded.streak_success,
+           streak_fail = excluded.streak_fail, last_done_at = excluded.last_done_at, updated_at = excluded.updated_at`,
+        item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, usedLoad, success, fail, t, t,
       );
-      if (next !== item.next_target) summary.progressed.push({ name: item.exercise_name, from: item.next_target, to: next, unit: item.unit });
+      if (!loadStepped && next !== item.next_target) summary.progressed.push({ name: item.exercise_name, from: item.next_target, to: next, unit: item.unit });
       if (mastered && (p?.mastery ?? 0) < 5) {
         const harder = await db.getFirstAsync<{ id: string; name: string }>(
           'select e.id, e.name from exercise_progressions p join exercises e on e.id = p.harder_id where p.easier_id = ? order by e.difficulty limit 1',
@@ -149,6 +189,21 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       if (prev?.v == null || best > prev.v) {
         await db.runAsync('insert into personal_records (id, exercise_id, metric, value, achieved_at) values (?, ?, ?, ?, ?)', uuid(), item.exercise_id, metric, best, t);
         if (prev?.v != null) summary.prs.push({ name: item.exercise_name, value: best, unit: metric });
+      }
+      // ---- load record: heaviest added weight on a set that reached the bottom of the range
+      if (weighted) {
+        const heavy = logged.filter((s) => (s.load_kg ?? 0) > 0 && s.value >= item.target_min).map((s) => s.load_kg!);
+        if (heavy.length) {
+          const kg = Math.max(...heavy);
+          const prevKg = await db.getFirstAsync<{ v: number | null }>(
+            "select max(value) as v from personal_records where exercise_id = ? and metric = 'load_kg'",
+            item.exercise_id,
+          );
+          if (prevKg?.v == null || kg > prevKg.v) {
+            await db.runAsync("insert into personal_records (id, exercise_id, metric, value, achieved_at) values (?, ?, 'load_kg', ?, ?)", uuid(), item.exercise_id, kg, t);
+            if (prevKg?.v != null) summary.prs.push({ name: `${item.exercise_name} lesté`, value: kg, unit: 'kg' });
+          }
+        }
       }
     }
 

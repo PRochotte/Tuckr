@@ -1,14 +1,25 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Criterion, TierRow } from '@/coach/engine';
+import { BASE_TRACKS } from '@/db/catalog/tracks';
 import type { Exercise, Journey, PlannedSession, Routine, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 
 export type ItemDraft = Omit<RoutineItem, 'id' | 'routine_id' | 'position'>;
 
-export function defaultItem(ex: Pick<Exercise, 'id' | 'default_unit' | 'category'>, crit?: Criterion): ItemDraft {
+// `canLoad`: the user has something to add weight with (belt, vest, dumbbells). A weighted tier without it
+// falls back to bodyweight with a higher rep range.
+export function defaultItem(
+  ex: Pick<Exercise, 'id' | 'default_unit' | 'category'> & { difficulty?: number },
+  crit?: Criterion,
+  canLoad = true,
+): ItemDraft {
   const seconds = ex.default_unit === 'seconds';
-  const max = crit?.target ?? (seconds ? 30 : 10);
+  const weighted = !!crit?.load && canLoad;
+  // without a criterion, harder exercises get shorter ranges (a one-arm negative is not done for 10)
+  const d = ex.difficulty ?? 5;
+  const fallback = seconds ? (d >= 8 ? 10 : d >= 6 ? 20 : 30) : d >= 8 ? 5 : d >= 6 ? 8 : 10;
+  const max = crit?.load && !canLoad ? crit.target * 3 : (crit?.target ?? fallback);
   const min = Math.max(1, Math.round(max * 0.6));
   const sets = crit?.sets ?? 3;
   return {
@@ -22,10 +33,12 @@ export function defaultItem(ex: Pick<Exercise, 'id' | 'default_unit' | 'category
     rest_seconds: ex.category === 'strength' || ex.category === 'skill' ? 90 : 45,
     inner_rest_seconds: null,
     eccentric: 0,
-    resistance: 'none',
-    load_kg: null,
+    // start 10 kg under the tier goal: the load then climbs 2.5 kg at a time
+    resistance: weighted ? 'weight' : 'none',
+    load_kg: weighted ? Math.max(2.5, crit!.load! - 10) : null,
     rpe_target: null,
     notes: null,
+    style: 'normal',
   };
 }
 
@@ -48,10 +61,10 @@ export async function createRoutine(db: SQLiteDatabase, name: string, source: Ro
   for (const [i, it] of items.entries()) {
     await db.runAsync(
       `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       uuid(), id, i, it.exercise_id, it.superset_group, it.unit, it.sets_min, it.sets_max, it.target_min, it.target_max,
-      it.rest_seconds, it.inner_rest_seconds, it.eccentric, it.resistance, it.load_kg, it.rpe_target, it.notes,
+      it.rest_seconds, it.inner_rest_seconds, it.eccentric, it.resistance, it.load_kg, it.rpe_target, it.notes, it.style ?? 'normal',
     );
   }
   return id;
@@ -111,9 +124,22 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
      order by t.position`,
   );
   const byTrack = new Map(tracks.map((t) => [t.slug, JSON.parse(t.tier_json) as { key: string; crit: string }]));
+  // criteria of the tiers below the current one, oldest first, per track
+  const lower = await db.getAllAsync<{ slug: string; criteria: string }>(
+    `select t.slug, ct.criteria from user_tracks u join coach_tracks t on t.id = u.track_id
+     join coach_tiers ct on ct.track_id = u.track_id and ct.tier < u.current_tier order by t.slug, ct.tier`,
+  );
+  const passedCrits = new Map<string, Criterion[]>();
+  for (const r of lower) passedCrits.set(r.slug, [...(passedCrits.get(r.slug) ?? []), ...(JSON.parse(r.criteria) as Criterion[])]);
   const exRows = await db.getAllAsync<Exercise>('select * from exercises');
   const ex = new Map(exRows.map((e) => [e.id, e]));
   const { available, doable } = await makeDoable(db, p.locationId ?? null);
+  const loadGear = await db.getFirstAsync<{ n: number }>(
+    `select count(*) as n from location_equipment le join locations l on l.id = le.location_id
+     where (l.id = ? or (? is null and l.is_default = 1)) and le.equipment_id in ('eq.weight-belt', 'eq.dumbbells', 'eq.kettlebell')`,
+    p.locationId ?? null, p.locationId ?? null,
+  );
+  const canLoad = (loadGear?.n ?? 0) > 0;
 
   const pick = (slug: string, variant: 0 | 1): ItemDraft | null => {
     const t = byTrack.get(slug);
@@ -124,7 +150,12 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
     const id = doable(wanted) ?? keys.map(doable).find(Boolean) ?? null;
     const e = id ? ex.get(id) : undefined;
     if (!e) return null;
-    return defaultItem(e, id === wanted ? crits.find((c) => c.exercise_id === id) : undefined);
+    const own = id === wanted ? crits.find((c) => c.exercise_id === id) : undefined;
+    if (own) return defaultItem(e, own, canLoad);
+    // no criterion at this tier: reuse the one from the highest tier already passed, at the level reached
+    const passed = (passedCrits.get(slug) ?? []).filter((c) => c.exercise_id === id).pop();
+    if (passed) return defaultItem(e, { ...passed, load: passed.load ? passed.load + 10 : undefined }, canLoad);
+    return defaultItem(e, undefined, canLoad);
   };
   const warmup = [ex.get('ex.cat-cow'), ex.get('ex.jumping-jack')].filter((e) => e && available.has(e.id)).map((e) => {
     const d = defaultItem(e!);
@@ -134,13 +165,16 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
   const fullBody = p.weekdays.length <= 3;
   const plans: { name: string; tracks: string[]; variant: 0 | 1 }[] = fullBody
     ? [
-        { name: 'Corps complet A', tracks: ['push', 'pull', 'legs', 'core', 'balance'], variant: 0 },
-        { name: 'Corps complet B', tracks: ['pull', 'push', 'legs', 'balance', 'core'], variant: 1 },
+        { name: 'Corps complet A', tracks: ['pull', 'push', 'legs', 'core', 'balance'], variant: 0 },
+        { name: 'Corps complet B', tracks: ['dips', 'pull', 'legs', 'balance', 'core'], variant: 1 },
       ]
     : [
-        { name: 'Haut du corps', tracks: ['push', 'pull', 'balance', 'core'], variant: 0 },
+        { name: 'Haut du corps', tracks: ['pull', 'push', 'dips', 'balance'], variant: 0 },
         { name: 'Bas du corps et gainage', tracks: ['legs', 'core', 'balance'], variant: 1 },
       ];
+  // skills the coach follows (front lever, planche…) go first, while fresh, shared between the two routines
+  const skills = tracks.map((t) => t.slug).filter((s) => !BASE_TRACKS.includes(s));
+  skills.forEach((s, i) => plans[i % 2].tracks.unshift(s));
 
   const routineIds: string[] = [];
   for (const plan of plans) {

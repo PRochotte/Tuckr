@@ -3,48 +3,59 @@ import { Check, Lock } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { getMessages, getTiers, getTrackStates, placeTracks, type Criterion } from '@/coach/engine';
-import { QUIZ } from '@/coach/quiz';
+import { getMessages, getTiers, getTrackStates, lastQuiz, replaceTracks, type Criterion } from '@/coach/engine';
+import { QuizForm } from '@/coach/QuizForm';
+import { EMPTY_QUIZ, placeFromQuiz, type QuizAnswers } from '@/coach/quiz';
+import { TRACKS } from '@/db/catalog/tracks';
 import { useDb, useLoad } from '@/data/hooks';
 import { space, useTheme } from '@/theme/theme';
 import { CoachCard } from '@/ui/CoachCard';
 import { Button, Card, Chip, ProgressBar, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 
+const SKILL_TRACKS = TRACKS.filter((t) => t.skill).map((t) => [t.slug, t.name] as const);
+
 export default function Coach() {
   const db = useDb();
   const { colors } = useTheme();
-  const [recheck, setRecheck] = useState<Record<string, number> | null>(null);
+  const [recheck, setRecheck] = useState<{ quiz: QuizAnswers; skills: string[] } | null>(null);
   const { data, reload } = useLoad(async (d) => {
     const tracks = await getTrackStates(d);
     const tiers = await Promise.all(tracks.map((t) => getTiers(d, t.track_id)));
     const names = new Map(
       (await d.getAllAsync<{ id: string; name: string; default_unit: string }>('select id, name, default_unit from exercises')).map((e) => [e.id, e]),
     );
-    return { tracks, tiers, names, messages: await getMessages(d) };
+    return { tracks, tiers, names, messages: await getMessages(d), quiz: await lastQuiz(d) };
   });
 
   if (recheck) {
-    const done = QUIZ.every((q) => recheck[q.track] != null);
     return (
       <Screen edges={['bottom']}>
         <Text variant="xl">Nouveau test de niveau</Text>
         <Text color="textMuted">Tes paliers seront remplacés par ces réponses. Ton historique ne change pas.</Text>
-        {QUIZ.map((q) => (
-          <Card key={q.track}>
-            <Text weight="600">{q.question}</Text>
-            {q.answers.map((a) => (
-              <Chip key={a.label} label={a.label} selected={recheck[q.track] === a.tier} onPress={() => setRecheck({ ...recheck, [q.track]: a.tier })} />
+        <QuizForm value={recheck.quiz} onChange={(quiz) => setRecheck({ ...recheck, quiz })} />
+        <Card>
+          <Text weight="700">Figures à suivre</Text>
+          <Text variant="xs" color="textMuted">
+            Le coach suit aussi les figures que tu travailles déjà, même si tu ne les coches pas.
+          </Text>
+          <Row wrap gap={1}>
+            {SKILL_TRACKS.map(([slug, name]) => (
+              <Chip
+                key={slug}
+                label={name}
+                selected={recheck.skills.includes(slug)}
+                onPress={() => setRecheck({ ...recheck, skills: recheck.skills.includes(slug) ? recheck.skills.filter((x) => x !== slug) : [...recheck.skills, slug] })}
+              />
             ))}
-          </Card>
-        ))}
+          </Row>
+        </Card>
         <Row>
           <Button label="Annuler" variant="secondary" onPress={() => setRecheck(null)} style={{ flex: 1 }} />
           <Button
             label="Enregistrer"
-            disabled={!done}
             style={{ flex: 2 }}
             onPress={async () => {
-              await placeTracks(db, recheck, 'quiz');
+              await replaceTracks(db, placeFromQuiz(recheck.quiz, recheck.skills), recheck.quiz);
               setRecheck(null);
               reload();
             }}
@@ -62,7 +73,7 @@ export default function Coach() {
           Chaque domaine avance par paliers. Valide les critères pendant tes séances pour débloquer le suivant ; le coach adapte alors ton programme.
         </Text>
         <Row wrap>
-          <Button label="Refaire le test de niveau" size="sm" variant="secondary" onPress={() => setRecheck({})} />
+          <Button label="Refaire le test de niveau" size="sm" variant="secondary" onPress={() => setRecheck({ quiz: data?.quiz ?? EMPTY_QUIZ, skills: (data?.tracks ?? []).map((t) => t.slug).filter((x) => SKILL_TRACKS.some(([k]) => k === x)) })} />
           <Button label="Nouveau programme" size="sm" variant="ghost" onPress={() => router.push('/program/new')} />
         </Row>
       </Card>
@@ -93,7 +104,7 @@ export default function Coach() {
                     {crit
                       .map((c) => {
                         const ex = data?.names.get(c.exercise_id);
-                        return `${c.sets} × ${c.target} ${ex?.default_unit === 'seconds' ? 's' : 'rép.'} ${ex?.name ?? ''} (${c.sessions} séance${c.sessions > 1 ? 's' : ''})`;
+                        return `${c.sets} × ${c.target} ${ex?.default_unit === 'seconds' ? 's' : 'rép.'} ${ex?.name ?? ''}${c.load ? ` +${c.load} kg` : ''} (${c.sessions} séance${c.sessions > 1 ? 's' : ''})`;
                       })
                       .join(' et ')}
                   </Text>

@@ -202,6 +202,7 @@ create table routine_items (
   band_set_id text references band_sets(id) on delete set null,
   rpe_target real check (rpe_target between 1 and 10),
   notes text,
+  style text not null default 'normal' check (style in ('normal','explosive','pause')),   -- v3
   check (sets_max >= sets_min),
   check (target_max >= target_min),
   unique (routine_id, position)
@@ -302,6 +303,7 @@ create table exercise_progress (
   is_mastered integer not null default 0,
   next_sets integer,
   next_target integer,
+  next_load real,                    -- v3: load for the next session (weighted / assisted items)
   streak_success integer not null default 0,
   streak_fail integer not null default 0,
   last_done_at text,
