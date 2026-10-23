@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { runDailyRules } from '@/coach/engine';
 import { getProfile } from './profile';
+import { rollForward } from './programs';
 import type { Profile } from './types';
 
 export const useDb = useSQLiteContext;
@@ -53,6 +54,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       setReady(true);
     });
     runDailyRules(db).catch(() => {});
+    rollForward(db).catch(() => {});
   }, [db]);
   return <ProfileContext.Provider value={{ profile, ready, refresh }}>{children}</ProfileContext.Provider>;
 }

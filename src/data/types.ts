@@ -72,6 +72,7 @@ export type Journey = {
   deload_every_weeks: number | null;
   progression_mode: 'auto' | 'manual';
   start_date: string | null;
+  color: string | null;
 };
 
 export type PlannedSession = {

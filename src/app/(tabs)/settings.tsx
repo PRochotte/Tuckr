@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, Switch, View } from 'react-native';
 
 import { exportCsv, exportJson, lastExport, pickBackupFile, restoreBackup } from '@/data/backup';
+import { generateDemoHistory } from '@/data/demo';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { updateProfile } from '@/data/profile';
 import { radius, space, useTheme, type ThemeMode } from '@/theme/theme';
 import { tokens, type AccentName } from '@/theme/tokens';
-import { Button, Card, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
+import { ACCENT_NAMES, Button, Card, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
 
-const ACCENT_LABEL: Record<AccentName, string> = { blue: 'Bleu', indigo: 'Indigo', orange: 'Orange', green: 'Vert', purple: 'Violet', red: 'Rouge' };
+
 
 function confirm(title: string, body: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
@@ -69,7 +70,7 @@ export default function Settings() {
             <Pressable
               key={a}
               accessibilityRole="radio"
-              accessibilityLabel={ACCENT_LABEL[a]}
+              accessibilityLabel={ACCENT_NAMES[a]}
               accessibilityState={{ checked: on }}
               onPress={() => setAccent(a)}
               style={{ alignItems: 'center', gap: space[1], width: 64 }}>
@@ -87,7 +88,7 @@ export default function Settings() {
                 {on ? <Check color={tokens.accents[a][scheme].onAccent} size={22} /> : null}
               </View>
               <Text variant="xs" color={on ? 'text' : 'textMuted'}>
-                {ACCENT_LABEL[a]}
+                {ACCENT_NAMES[a]}
               </Text>
             </Pressable>
           );
@@ -161,6 +162,25 @@ export default function Settings() {
           </Text>
         ) : null}
       </Card>
+      {__DEV__ ? (
+        <Card>
+          <Text weight="600">Développement</Text>
+          <Text variant="sm" color="textMuted">
+            Ajoute 20 séances fictives réparties sur 10 semaines pour tester les graphiques. Visible seulement en mode développement.
+          </Text>
+          <Button
+            label="Générer un historique de démo"
+            variant="secondary"
+            loading={busy === 'demo'}
+            onPress={() =>
+              run('demo', async () => {
+                await generateDemoHistory(db);
+                return 'Historique de démo ajouté.';
+              })
+            }
+          />
+        </Card>
+      ) : null}
     </Screen>
   );
 }

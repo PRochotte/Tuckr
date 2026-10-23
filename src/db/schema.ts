@@ -1,5 +1,5 @@
 // Generated file.
-export const SCHEMA_V1 = `
+export const SCHEMA_LATEST = `
 -- Local schema for the calisthenics app (SQLite on the phone, via expo-sqlite + Drizzle).
 -- No server, no accounts, no free-tier caps, no billing. One user per device.
 -- Ids are UUID strings generated in the app, so an export can be re-imported or merged without id clashes.
@@ -227,6 +227,7 @@ create table journeys (
   deload_every_weeks integer check (deload_every_weeks > 0),
   progression_mode text not null default 'auto' check (progression_mode in ('auto','manual')),
   start_date text,
+  color text,                        -- accent name from the theme (v2)
   created_at text not null,
   updated_at text not null
 );

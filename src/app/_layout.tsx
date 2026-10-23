@@ -37,6 +37,11 @@ function Navigator() {
         <Stack.Screen name="coach" options={{ title: 'Coach' }} />
         <Stack.Screen name="program/[id]" options={{ title: 'Programme' }} />
         <Stack.Screen name="program/new" options={{ title: 'Nouveau programme' }} />
+        <Stack.Screen name="program/edit/[id]" options={{ title: 'Programme' }} />
+        <Stack.Screen name="program/choose" options={{ title: 'Choisir une routine', presentation: 'modal' }} />
+        <Stack.Screen name="routine/[id]" options={{ title: 'Routine' }} />
+        <Stack.Screen name="routine/pick" options={{ title: 'Ajouter des exercices', presentation: 'modal' }} />
+        <Stack.Screen name="routine/item/[id]" options={{ title: 'Réglages' }} />
       </Stack>
     </>
   );

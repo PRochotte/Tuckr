@@ -306,6 +306,7 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.value}
             accessibilityRole="tab"
+            accessibilityLabel={o.label}
             accessibilityState={{ selected: on }}
             onPress={() => onChange(o.value)}
             style={{
@@ -569,4 +570,101 @@ export const qualityColor: Record<string, ColorRole> = {
   cardio: 'qCardio',
   skill: 'accent',
   other: 'textMuted',
+};
+
+// ---------- compact number stepper (forms) ----------
+export function MiniStepper({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = 999,
+  step = 1,
+  unit,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+}) {
+  const { colors } = useTheme();
+  const btn = (txt: string, delta: number) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} ${delta > 0 ? 'plus' : 'moins'} ${step}`}
+      disabled={delta < 0 ? value <= min : value >= max}
+      onPress={() => onChange(Math.min(max, Math.max(min, value + delta)))}
+      style={({ pressed }) => ({
+        width: 40,
+        height: 40,
+        borderRadius: radius.pill,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? colors.border : colors.surface2,
+        opacity: (delta < 0 ? value <= min : value >= max) ? 0.4 : 1,
+      })}>
+      <RNText style={{ fontSize: 20, color: colors.text, fontWeight: '600' }}>{txt}</RNText>
+    </Pressable>
+  );
+  return (
+    <View style={{ gap: space[1], flex: 1, minWidth: 140 }}>
+      <Text variant="xs" color="textMuted">
+        {label}
+      </Text>
+      <View accessibilityLabel={`${label} : ${value} ${unit ?? ''}`} style={{ flexDirection: 'row', alignItems: 'center', gap: space[2] }}>
+        {btn('−', -step)}
+        <RNText style={{ minWidth: 48, textAlign: 'center', fontSize: 18, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] }}>
+          {value}
+          {unit ? <RNText style={{ fontSize: 12, fontWeight: '400', color: colors.textMuted }}> {unit}</RNText> : null}
+        </RNText>
+        {btn('+', step)}
+      </View>
+    </View>
+  );
+}
+
+// ---------- program colour ----------
+export function programColor(name: string | null | undefined, scheme: 'light' | 'dark'): string {
+  const key = (name && name in tokens.accents ? name : tokens.accentDefault) as keyof typeof tokens.accents;
+  return tokens.accents[key][scheme].accent;
+}
+
+export function ColorPicker({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  const { colors, scheme } = useTheme();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[3] }}>
+      {(Object.keys(tokens.accents) as (keyof typeof tokens.accents)[]).map((a) => {
+        const on = value === a;
+        return (
+          <Pressable
+            key={a}
+            accessibilityRole="radio"
+            accessibilityLabel={ACCENT_NAMES[a]}
+            accessibilityState={{ checked: on }}
+            onPress={() => onChange(a)}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: radius.pill,
+              backgroundColor: tokens.accents[a][scheme].accent,
+              borderWidth: on ? 3 : 0,
+              borderColor: colors.text,
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+export const ACCENT_NAMES: Record<keyof typeof tokens.accents, string> = {
+  blue: 'Bleu',
+  indigo: 'Indigo',
+  orange: 'Orange',
+  green: 'Vert',
+  purple: 'Violet',
+  red: 'Rouge',
 };

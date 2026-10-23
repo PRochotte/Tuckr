@@ -4,19 +4,18 @@ import { View } from 'react-native';
 
 import { getMessages, getTrackStates } from '@/coach/engine';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
-import { getActiveJourney, upcomingSessions } from '@/data/programs';
+import { upcomingSessions } from '@/data/programs';
 import { addDays, formatDay, levelForXp, localDate, weekday, WEEKDAY_SHORT } from '@/data/util';
 import { startWorkout, weekStats } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
 import { CoachCard } from '@/ui/CoachCard';
-import { Button, Card, EmptyState, ProgressBar, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { Button, Card, EmptyState, ProgressBar, programColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 
 export default function Today() {
   const db = useDb();
-  const { colors } = useTheme();
+  const { colors, scheme } = useTheme();
   const { profile } = useProfile();
   const { data, reload } = useLoad(async (d) => ({
-    journey: await getActiveJourney(d),
     upcoming: await upcomingSessions(d, 7),
     messages: await getMessages(d),
     tracks: await getTrackStates(d),
@@ -26,8 +25,10 @@ export default function Today() {
   }));
 
   const today = localDate();
-  const next = data?.upcoming.find((s) => s.status === 'planned');
-  const isToday = next?.scheduled_on === today;
+  // several programs can be active: today may hold more than one session
+  const todays = (data?.upcoming ?? []).filter((s) => s.scheduled_on === today);
+  const todo = todays.filter((s) => s.status === 'planned');
+  const next = todo.length ? null : (data?.upcoming ?? []).find((s) => s.status === 'planned' && s.scheduled_on > today);
   const lvl = levelForXp(data?.xp ?? 0);
 
   async function start(routineId: string, plannedId: string) {
@@ -60,12 +61,12 @@ export default function Today() {
       {/* week strip */}
       <Row gap={1}>
         {Array.from({ length: 7 }, (_, i) => addDays(today, i)).map((d) => {
-          const planned = data?.upcoming.find((s) => s.scheduled_on === d);
+          const day = (data?.upcoming ?? []).filter((s) => s.scheduled_on === d);
           const isT = d === today;
           return (
             <View
               key={d}
-              accessibilityLabel={`${formatDay(d)}${planned ? `, ${planned.routine_name}` : ', repos'}`}
+              accessibilityLabel={`${formatDay(d)}${day.length ? `, ${day.map((s) => s.routine_name).join(', ')}` : ', repos'}`}
               style={{
                 flex: 1,
                 paddingVertical: space[2],
@@ -80,7 +81,14 @@ export default function Today() {
               <Text weight="700" color={isT ? 'onAccent' : 'text'}>
                 {Number(d.slice(8))}
               </Text>
-              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: planned ? (isT ? colors.onAccent : colors.accent) : 'transparent' }} />
+              <View style={{ flexDirection: 'row', gap: 2, height: 6 }}>
+                {day.slice(0, 3).map((s) => (
+                  <View
+                    key={s.id}
+                    style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isT ? colors.onAccent : programColor(s.color, scheme), opacity: s.status === 'done' ? 0.4 : 1 }}
+                  />
+                ))}
+              </View>
             </View>
           );
         })}
@@ -93,14 +101,42 @@ export default function Today() {
         </Card>
       ) : null}
 
-      {!data ? null : next ? (
+      {todo.map((s) => (
+        <Card key={s.id}>
+          <Row style={{ alignItems: 'stretch' }}>
+            <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: programColor(s.color, scheme) }} />
+            <View style={{ flex: 1, gap: space[1] }}>
+              <Text variant="sm" color="textMuted">
+                Aujourd’hui · {s.journey_name}
+              </Text>
+              <Text variant="xl">{s.routine_name}</Text>
+              <Text color="textMuted">Environ {s.est_minutes ?? 30} min</Text>
+            </View>
+          </Row>
+          <Button label="Commencer" size="lg" onPress={() => start(s.routine_id, s.id)} icon={<Play color={colors.onAccent} size={20} />} />
+        </Card>
+      ))}
+      {todays.length && !todo.length ? (
+        <Card tone="accent">
+          <Text weight="700">Séance{todays.length > 1 ? 's' : ''} du jour terminée{todays.length > 1 ? 's' : ''}</Text>
+          <Text color="textMuted">Récupère bien. {next ? `Prochaine : ${next.routine_name}, ${formatDay(next.scheduled_on)}.` : ''}</Text>
+        </Card>
+      ) : null}
+      {!data || todo.length || todays.length ? null : next ? (
         <Card>
-          <Text variant="sm" color="textMuted">
-            {isToday ? 'Au programme aujourd’hui' : `Prochaine séance · ${formatDay(next.scheduled_on)}`}
-          </Text>
-          <Text variant="xl">{next.routine_name}</Text>
-          <Text color="textMuted">Environ {next.est_minutes ?? 30} min · {data.journey?.name}</Text>
-          <Button label={isToday ? 'Commencer' : 'Faire cette séance maintenant'} size="lg" onPress={() => start(next.routine_id, next.id)} icon={<Play color={colors.onAccent} size={20} />} />
+          <Row style={{ alignItems: 'stretch' }}>
+            <View style={{ width: 6, borderRadius: radius.pill, backgroundColor: programColor(next.color, scheme) }} />
+            <View style={{ flex: 1, gap: space[1] }}>
+              <Text variant="sm" color="textMuted">
+                Repos aujourd’hui · prochaine séance {formatDay(next.scheduled_on)}
+              </Text>
+              <Text variant="xl">{next.routine_name}</Text>
+              <Text color="textMuted">
+                {next.journey_name} · environ {next.est_minutes ?? 30} min
+              </Text>
+            </View>
+          </Row>
+          <Button label="La faire maintenant" variant="secondary" onPress={() => start(next.routine_id, next.id)} icon={<Play color={colors.text} size={18} />} />
         </Card>
       ) : (
         <EmptyState

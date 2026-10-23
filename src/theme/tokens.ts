@@ -40,10 +40,10 @@ export const tokens = {
     "danger": "#FF7B70",
     "success": "#5CC98A",
     "warning": "#F0B04A",
-    "qStrength": "#FF7D70",
-    "qFlexibility": "#6FB0FF",
-    "qBalance": "#6FCF74",
-    "qCardio": "#D190F0",
+    "qStrength": "#E66767",
+    "qFlexibility": "#3987E5",
+    "qBalance": "#2E9E4F",
+    "qCardio": "#A87BE0",
     "ringTrack": "#7A736B"
   },
   "accents": {

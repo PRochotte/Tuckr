@@ -7,13 +7,50 @@ import { Alert, Platform, View } from 'react-native';
 
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from '@/data/workouts';
+import { SUPERSET_LABELS } from '@/data/routines';
 import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Button, Card, IconButton, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
+import { Button, Card, Chip, IconButton, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
 
-type Slot = { item: PlanItem; itemIndex: number; setNo: number };
+type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
 
-const unitLabel = (u: 'reps' | 'seconds', n?: number) => (u === 'seconds' ? 's' : n === 1 ? 'rép.' : 'rép.');
+// Order of sets: plain exercises do all their sets in a row; consecutive exercises sharing a superset
+// group alternate set by set, with the inner rest inside a round and the normal rest after the round.
+function buildSlots(plan: PlanItem[]): Slot[] {
+  const out: Slot[] = [];
+  let i = 0;
+  while (i < plan.length) {
+    const g = plan[i].superset_group;
+    let j = i + 1;
+    if (g != null) while (j < plan.length && plan[j].superset_group === g) j++;
+    const run = plan.slice(i, j);
+    if (run.length === 1) {
+      const item = run[0];
+      for (let s = 1; s <= item.sets_max; s++) out.push({ item, itemIndex: i, setNo: s, restAfter: item.rest_seconds, superset: null });
+    } else {
+      const rounds = Math.max(...run.map((r) => r.sets_max));
+      const label = SUPERSET_LABELS[g!] ?? String(g);
+      for (let s = 1; s <= rounds; s++) {
+        const inRound = run.map((item, k) => ({ item, k })).filter(({ item }) => item.sets_max >= s);
+        inRound.forEach(({ item, k }, idx) => {
+          const last = idx === inRound.length - 1;
+          out.push({ item, itemIndex: i + k, setNo: s, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: label });
+        });
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+
+function loadLabel(it: PlanItem) {
+  if (it.resistance === 'weight' && it.load_kg) return `+${it.load_kg} kg`;
+  if (it.resistance === 'counterweight' && it.load_kg) return `aide ${it.load_kg} kg`;
+  if (it.resistance === 'band') return 'avec élastique';
+  return null;
+}
+
+const unitLabel = (u: 'reps' | 'seconds') => (u === 'seconds' ? 's' : 'rép.');
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
@@ -58,10 +95,7 @@ export default function Workout() {
   const audio = (profile?.audio_autoplay ?? 1) === 1;
   const say = useCallback((t: string) => audio && Speech.speak(t, { language: 'fr-FR' }), [audio]);
 
-  const slots: Slot[] = useMemo(
-    () => (data?.plan ?? []).flatMap((item, itemIndex) => Array.from({ length: item.sets_max }, (_, s) => ({ item, itemIndex, setNo: s + 1 }))),
-    [data?.plan],
-  );
+  const slots: Slot[] = useMemo(() => buildSlots(data?.plan ?? []), [data?.plan]);
   const logged = useMemo(() => new Set((data?.sets ?? []).map((s) => `${s.exercise_id}#${s.set_no}`)), [data?.sets]);
   const current = slots.find((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`));
   const doneCount = slots.length - slots.filter((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`)).length;
@@ -70,6 +104,8 @@ export default function Workout() {
   const value = edit?.key === currentKey ? edit.value : (current?.item.next_target ?? 0);
   const setValue = (v: number) => setEdit({ key: currentKey, value: v });
   const hold = holdState?.key === currentKey ? holdState : null;
+  const [rpeState, setRpeState] = useState<{ key: string; rpe: number } | null>(null);
+  const rpe = rpeState?.key === currentKey ? rpeState.rpe : null;
   const setHold = (h: { start: number } | null) => setHoldState(h ? { key: currentKey, ...h } : null);
 
   // announce each new set once (speech is the external system this effect syncs with)
@@ -111,9 +147,9 @@ export default function Workout() {
     if (!current) return;
     const v = hold ? holdSecs : value;
     setHold(null);
-    await logSet(db, id, current.item, current.setNo, v);
+    await logSet(db, id, current.item, current.setNo, v, rpe);
     const nextSlot = slots[slots.indexOf(current) + 1];
-    const restSecs = current.item.rest_seconds;
+    const restSecs = current.restAfter;
     await reload();
     if (nextSlot && restSecs > 0) {
       setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
@@ -156,6 +192,14 @@ export default function Workout() {
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: data.session.routine_name, headerRight: () => <Button label="Abandonner" variant="ghost" size="sm" onPress={abandon} /> }} />
       <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={`${doneCount} séries sur ${slots.length}`} />
+      {data.deload ? (
+        <Card tone="accent">
+          <Text weight="700">Semaine de décharge (semaine {data.week})</Text>
+          <Text variant="sm" color="textMuted">
+            Moitié des séries, mêmes objectifs : laisse ton corps récupérer.
+          </Text>
+        </Card>
+      ) : null}
       <Text variant="sm" color="textMuted">
         {doneCount}/{slots.length} séries
       </Text>
@@ -179,7 +223,7 @@ export default function Workout() {
           <Row style={{ justifyContent: 'space-between' }}>
             <View style={{ flex: 1 }}>
               <Text variant="sm" color="textMuted">
-                Exercice {current.itemIndex + 1}/{data.plan.length} · Série {current.setNo}/{current.item.sets_max}
+                {current.superset ? `Superset ${current.superset} · ` : ''}Exercice {current.itemIndex + 1}/{data.plan.length} · Série {current.setNo}/{current.item.sets_max}
               </Text>
               <Text variant="xl">{current.item.exercise_name}</Text>
             </View>
@@ -188,7 +232,14 @@ export default function Workout() {
           <Text color="textMuted">
             Objectif : {current.item.next_target} {unitLabel(current.item.unit)} · fourchette {current.item.target_min}–{current.item.target_max}
             {current.item.eccentric ? ' · descente lente' : ''}
+            {loadLabel(current.item) ? ` · ${loadLabel(current.item)}` : ''}
+            {current.item.rpe_target ? ` · vise RPE ${current.item.rpe_target}` : ''}
           </Text>
+          {current.item.notes ? (
+            <Text variant="sm" color="textMuted">
+              {current.item.notes}
+            </Text>
+          ) : null}
 
           {current.item.unit === 'seconds' ? (
             <View style={{ alignItems: 'center', gap: space[3] }}>
@@ -218,6 +269,18 @@ export default function Workout() {
               <Button label="Valider la série" size="lg" onPress={validateSet} icon={<Check color={colors.onAccent} size={20} />} />
             </>
           )}
+          {!hold ? (
+            <View style={{ gap: space[1] }}>
+              <Text variant="xs" color="textMuted">
+                Effort ressenti (facultatif)
+              </Text>
+              <Row wrap gap={1}>
+                {[6, 7, 8, 9, 10].map((r) => (
+                  <Chip key={r} label={`RPE ${r}`} selected={rpe === r} onPress={() => setRpeState(rpe === r ? null : { key: currentKey, rpe: r })} />
+                ))}
+              </Row>
+            </View>
+          ) : null}
         </Card>
       ) : (
         <Card tone="accent" style={{ alignItems: 'center' }}>

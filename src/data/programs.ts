@@ -2,11 +2,11 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Criterion, TierRow } from '@/coach/engine';
 import type { Exercise, Journey, PlannedSession, Routine, RoutineItem } from './types';
-import { addDays, localDate, nowIso, uuid, weekday } from './util';
+import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 
-type ItemDraft = Omit<RoutineItem, 'id' | 'routine_id' | 'position'>;
+export type ItemDraft = Omit<RoutineItem, 'id' | 'routine_id' | 'position'>;
 
-function defaultItem(ex: Pick<Exercise, 'id' | 'default_unit' | 'category'>, crit?: Criterion): ItemDraft {
+export function defaultItem(ex: Pick<Exercise, 'id' | 'default_unit' | 'category'>, crit?: Criterion): ItemDraft {
   const seconds = ex.default_unit === 'seconds';
   const max = crit?.target ?? (seconds ? 30 : 10);
   const min = Math.max(1, Math.round(max * 0.6));
@@ -72,22 +72,11 @@ export async function availableAt(db: SQLiteDatabase, locationId: string | null)
   return new Set(rows.map((r) => r.id));
 }
 
-// Builds a program from the user's current coach tiers: key exercises of each tier,
-// sets and rep targets taken from the tier's unlock criteria.
-export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Promise<string> {
-  const tracks = await db.getAllAsync<{ slug: string; tier_json: string }>(
-    `select t.slug, json_object('key', ct.key_exercise_ids, 'crit', ct.criteria) as tier_json
-     from user_tracks u join coach_tracks t on t.id = u.track_id
-     join coach_tiers ct on ct.track_id = u.track_id and ct.tier = u.current_tier
-     order by t.position`,
-  );
-  const byTrack = new Map(tracks.map((t) => [t.slug, JSON.parse(t.tier_json) as { key: string; crit: string }]));
-  const exRows = await db.getAllAsync<Exercise>('select * from exercises');
-  const ex = new Map(exRows.map((e) => [e.id, e]));
-  const available = await availableAt(db, p.locationId ?? null);
+// Returns the doable set for a location and a resolver that maps any exercise to the nearest
+// doable variation in the skill tree (easier first), so nothing asks for missing equipment.
+export async function makeDoable(db: SQLiteDatabase, locationId: string | null) {
+  const available = await availableAt(db, locationId);
   const neighbours = await db.getAllAsync<{ easier_id: string; harder_id: string }>('select easier_id, harder_id from exercise_progressions');
-
-  // nearest doable variation in the skill tree (easier first), so the program never asks for missing equipment
   const doable = (id: string): string | null => {
     if (available.has(id)) return id;
     const seen = new Set([id]);
@@ -109,6 +98,22 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
     }
     return null;
   };
+  return { available, doable };
+}
+
+// Builds a program from the user's current coach tiers: key exercises of each tier,
+// sets and rep targets taken from the tier's unlock criteria.
+export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Promise<string> {
+  const tracks = await db.getAllAsync<{ slug: string; tier_json: string }>(
+    `select t.slug, json_object('key', ct.key_exercise_ids, 'crit', ct.criteria) as tier_json
+     from user_tracks u join coach_tracks t on t.id = u.track_id
+     join coach_tiers ct on ct.track_id = u.track_id and ct.tier = u.current_tier
+     order by t.position`,
+  );
+  const byTrack = new Map(tracks.map((t) => [t.slug, JSON.parse(t.tier_json) as { key: string; crit: string }]));
+  const exRows = await db.getAllAsync<Exercise>('select * from exercises');
+  const ex = new Map(exRows.map((e) => [e.id, e]));
+  const { available, doable } = await makeDoable(db, p.locationId ?? null);
 
   const pick = (slug: string, variant: 0 | 1): ItemDraft | null => {
     const t = byTrack.get(slug);
@@ -161,7 +166,7 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
       uuid(), journeyId, d, routineIds[i % routineIds.length],
     );
   }
-  await db.runAsync("update journeys set status = 'paused' where id != ? and status = 'active'", journeyId);
+  await db.runAsync("update journeys set status = 'paused' where id != ? and status = 'active' and source = 'generated'", journeyId);
   await materialize(db, journeyId);
   return journeyId;
 }
@@ -176,7 +181,9 @@ export async function materialize(db: SQLiteDatabase, journeyId: string) {
   );
   const today = localDate();
   await db.runAsync("delete from planned_sessions where journey_id = ? and status = 'planned' and scheduled_on >= ?", journeyId, today);
-  const totalDays = (j.duration_weeks ?? 12) * 7;
+  // a fixed-length program ends after its weeks; an open-ended one is planned 12 weeks ahead of today
+  // and rolled forward at every app start (rollForward)
+  const totalDays = j.duration_weeks ? j.duration_weeks * 7 : daysBetween(j.start_date, today) + 84;
   for (let i = 0; i < totalDays; i++) {
     const date = addDays(j.start_date, i);
     if (date < today) continue;
@@ -212,10 +219,10 @@ export async function listJourneys(db: SQLiteDatabase) {
 
 export async function upcomingSessions(db: SQLiteDatabase, days = 7) {
   const today = localDate();
-  return db.getAllAsync<PlannedSession & { routine_name: string; est_minutes: number | null }>(
-    `select p.*, r.name as routine_name, r.est_minutes from planned_sessions p
+  return db.getAllAsync<PlannedSession & { routine_name: string; est_minutes: number | null; journey_name: string; color: string | null }>(
+    `select p.*, r.name as routine_name, r.est_minutes, j.name as journey_name, j.color from planned_sessions p
      join routines r on r.id = p.routine_id join journeys j on j.id = p.journey_id
-     where j.status = 'active' and p.scheduled_on >= ? and p.scheduled_on < ? order by p.scheduled_on`,
+     where j.status = 'active' and p.scheduled_on >= ? and p.scheduled_on < ? order by p.scheduled_on, j.name`,
     today, addDays(today, days),
   );
 }
@@ -231,3 +238,13 @@ export async function getRoutineWithItems(db: SQLiteDatabase, routineId: string)
 }
 
 export type { TierRow };
+
+// Keeps open-ended programs planned ahead: re-plans an active program when less than 8 weeks are left.
+export async function rollForward(db: SQLiteDatabase) {
+  const horizon = addDays(localDate(), 56);
+  const rows = await db.getAllAsync<{ id: string; last: string | null }>(
+    `select j.id, (select max(scheduled_on) from planned_sessions where journey_id = j.id) as last
+     from journeys j where j.status = 'active' and j.duration_weeks is null`,
+  );
+  for (const r of rows) if (!r.last || r.last < horizon) await materialize(db, r.id);
+}

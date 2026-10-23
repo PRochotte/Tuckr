@@ -3,10 +3,10 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
 import { getRoutineWithItems } from './programs';
 import type { RoutineItem } from './types';
-import { localDate, nowIso, uuid } from './util';
+import { daysBetween, localDate, nowIso, uuid } from './util';
 
 export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
-export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds' };
+export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null };
 
 export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string; plannedSessionId?: string | null }): Promise<string> {
   // resume an unfinished session for the same routine instead of opening a second one
@@ -33,19 +33,31 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   const { items } = session.routine_id ? await getRoutineWithItems(db, session.routine_id) : { items: [] };
   const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null }>('select exercise_id, next_target from exercise_progress');
   const next = new Map(progress.map((p) => [p.exercise_id, p.next_target]));
-  const plan: PlanItem[] = items.map((i) => ({ ...i, next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max) }));
-  const sets = await db.getAllAsync<LoggedSet>('select exercise_id, routine_item_id, set_no, value, unit from set_logs where workout_session_id = ? order by logged_at', sessionId);
-  return { session, plan, sets };
+  // deload week of the program this session belongs to: half the sets, same targets
+  const ctx = await db.getFirstAsync<{ start_date: string | null; deload_every_weeks: number | null; scheduled_on: string }>(
+    `select j.start_date, j.deload_every_weeks, p.scheduled_on from workout_sessions w
+     join planned_sessions p on p.id = w.planned_session_id join journeys j on j.id = p.journey_id where w.id = ?`,
+    sessionId,
+  );
+  const week = ctx?.start_date ? Math.floor(daysBetween(ctx.start_date, ctx.scheduled_on) / 7) + 1 : 0;
+  const deload = !!ctx?.deload_every_weeks && week > 0 && week % ctx.deload_every_weeks === 0;
+  const plan: PlanItem[] = items.map((i) => {
+    const sets = deload ? Math.max(1, Math.ceil(i.sets_max / 2)) : i.sets_max;
+    return { ...i, sets_max: sets, sets_min: Math.min(i.sets_min, sets), next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max) };
+  });
+  const sets = await db.getAllAsync<LoggedSet>('select exercise_id, routine_item_id, set_no, value, unit, rpe from set_logs where workout_session_id = ? order by logged_at', sessionId);
+  return { session, plan, sets, deload, week };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number) {
+export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null) {
+  const load = item.resistance === 'weight' ? item.load_kg : item.resistance === 'counterweight' && item.load_kg ? -item.load_kg : null;
   await db.runAsync(
-    `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, logged_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, logged_at = excluded.logged_at`,
-    uuid(), sessionId, item.id, item.exercise_id, setNo, item.unit, item.next_target, value, item.load_kg, item.eccentric, nowIso(),
+    `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, rpe, logged_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, logged_at = excluded.logged_at`,
+    uuid(), sessionId, item.id, item.exercise_id, setNo, item.unit, item.next_target, value, load, item.eccentric, rpe, nowIso(),
   );
 }
 
@@ -71,7 +83,8 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
     const t = nowIso();
 
     for (const item of data.plan) {
-      const values = data.sets.filter((s) => s.exercise_id === item.exercise_id).map((s) => s.value);
+      const logged = data.sets.filter((s) => s.exercise_id === item.exercise_id);
+      const values = logged.map((s) => s.value);
       if (values.length === 0) continue;
 
       // ---- progression: rep-range rule (architecture.md)
@@ -83,7 +96,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       let next = item.next_target;
       let success = p?.streak_success ?? 0;
       let fail = p?.streak_fail ?? 0;
-      const hit = values.length >= item.sets_min && values.every((v) => v >= item.next_target);
+      const hit = values.length >= item.sets_min && values.every((v) => v >= item.next_target) && logged.every((s) => s.rpe == null || s.rpe <= 8);
       const missed = values.some((v) => v < item.target_min);
       let mastered = false;
       if (hit) {
