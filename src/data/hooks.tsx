@@ -3,6 +3,8 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { runDailyRules } from '@/coach/engine';
+import { syncReminders } from '@/notify';
+import { autoBackup } from './backup';
 import { getProfile } from './profile';
 import { rollForward } from './programs';
 import type { Profile } from './types';
@@ -54,7 +56,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       setReady(true);
     });
     runDailyRules(db).catch(() => {});
-    rollForward(db).catch(() => {});
+    rollForward(db)
+      .then(() => syncReminders(db))
+      .catch(() => {});
+    autoBackup(db).catch(() => {});
   }, [db]);
   return <ProfileContext.Provider value={{ profile, ready, refresh }}>{children}</ProfileContext.Provider>;
 }

@@ -1,5 +1,9 @@
 export type Unit = 'reps' | 'seconds';
 
+// Parts of a session, in the order they are done
+export type Phase = 'warmup' | 'skill' | 'strength' | 'cooldown';
+export const PHASES: Phase[] = ['warmup', 'skill', 'strength', 'cooldown'];
+
 export type Profile = {
   id: 1;
   display_name: string | null;
@@ -48,6 +52,7 @@ export type RoutineItem = {
   rpe_target: number | null;
   notes: string | null;
   style: 'normal' | 'explosive' | 'pause';
+  phase: Phase;
 };
 
 export type Routine = {
@@ -92,5 +97,18 @@ export type CoachMessage = {
   body: string;
   action: string | null;
   status: 'new' | 'read' | 'dismissed' | 'snoozed';
+  created_at: string;
+};
+
+export type RunKind = 'easy' | 'intervals' | 'tempo' | 'long' | 'race';
+
+export type Run = {
+  id: string;
+  run_on: string;
+  kind: RunKind;
+  distance_km: number;
+  duration_s: number;
+  rpe: number | null;
+  notes: string | null;
   created_at: string;
 };

@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { Criterion, TierRow } from '@/coach/engine';
 import { BASE_TRACKS } from '@/db/catalog/tracks';
-import type { Exercise, Journey, PlannedSession, Routine, RoutineItem } from './types';
+import type { Exercise, Journey, Phase, PlannedSession, Routine, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
 
@@ -14,6 +14,7 @@ export function defaultItem(
   ex: Pick<Exercise, 'id' | 'default_unit' | 'category'> & { difficulty?: number },
   crit?: Criterion,
   canLoad = true,
+  phase: Phase = 'strength',
 ): ItemDraft {
   const seconds = ex.default_unit === 'seconds';
   const weighted = !!crit?.load && canLoad;
@@ -23,6 +24,15 @@ export function defaultItem(
   const max = crit?.load && !canLoad ? crit.target * 3 : (crit?.target ?? fallback);
   const min = Math.max(1, Math.round(max * 0.6));
   const sets = crit?.sets ?? 3;
+  // warm-up and cool-down: one easy round, short rests
+  if (phase === 'warmup' || phase === 'cooldown') {
+    const t = seconds ? (phase === 'warmup' ? 30 : 45) : 10;
+    return {
+      exercise_id: ex.id, superset_group: null, unit: ex.default_unit, sets_min: 1, sets_max: 1, target_min: t, target_max: t,
+      rest_seconds: phase === 'warmup' ? 15 : 10, inner_rest_seconds: null, eccentric: 0, resistance: 'none', load_kg: null,
+      rpe_target: null, notes: null, style: 'normal', phase,
+    };
+  }
   return {
     exercise_id: ex.id,
     superset_group: null,
@@ -31,7 +41,8 @@ export function defaultItem(
     sets_max: sets,
     target_min: min,
     target_max: Math.max(min, max),
-    rest_seconds: ex.category === 'strength' || ex.category === 'skill' ? 90 : 45,
+    // technique work is short, fresh attempts: long rests
+    rest_seconds: phase === 'skill' ? 150 : ex.category === 'strength' || ex.category === 'skill' ? 90 : 45,
     inner_rest_seconds: null,
     eccentric: 0,
     // start 10 kg under the tier goal: the load then climbs 2.5 kg at a time
@@ -40,6 +51,7 @@ export function defaultItem(
     rpe_target: null,
     notes: null,
     style: 'normal',
+    phase,
   };
 }
 
@@ -62,10 +74,11 @@ export async function createRoutine(db: SQLiteDatabase, name: string, source: Ro
   for (const [i, it] of items.entries()) {
     await db.runAsync(
       `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       uuid(), id, i, it.exercise_id, it.superset_group, it.unit, it.sets_min, it.sets_max, it.target_min, it.target_max,
       it.rest_seconds, it.inner_rest_seconds, it.eccentric, it.resistance, it.load_kg, it.rpe_target, it.notes, it.style ?? 'normal',
+      it.phase ?? 'strength',
     );
   }
   return id;
@@ -159,7 +172,7 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
     return defaultItem(e, undefined, canLoad);
   };
   const warmup = [ex.get('ex.cat-cow'), ex.get('ex.jumping-jack')].filter((e) => e && available.has(e.id)).map((e) => {
-    const d = defaultItem(e!);
+    const d = defaultItem(e!, undefined, true, 'warmup');
     return { ...d, sets_min: 1, sets_max: 1, rest_seconds: 15, target_min: e!.default_unit === 'seconds' ? 30 : 8, target_max: e!.default_unit === 'seconds' ? 45 : 10 };
   });
 
@@ -179,7 +192,12 @@ export async function generateProgram(db: SQLiteDatabase, p: GenerateParams): Pr
 
   const routineIds: string[] = [];
   for (const plan of plans) {
-    let items = plan.tracks.map((t) => pick(t, plan.variant)).filter((x): x is ItemDraft => !!x);
+    let items = plan.tracks
+      .map((t) => {
+        const it = pick(t, plan.variant);
+        return it && skills.includes(t) ? { ...it, phase: 'skill' as const, rest_seconds: 150 } : it;
+      })
+      .filter((x): x is ItemDraft => !!x);
     // fit the chosen session length: drop the last tracks until it fits (keep at least 2 exercises)
     while (items.length > 2 && estimateMinutes([...warmup, ...items]) > p.minutes) items = items.slice(0, -1);
     routineIds.push(await createRoutine(db, plan.name, 'generated', [...warmup, ...items]));
@@ -266,13 +284,16 @@ export async function getRoutineWithItems(db: SQLiteDatabase, routineId: string)
   const routine = await db.getFirstAsync<Routine>('select * from routines where id = ?', routineId);
   const items = await db.getAllAsync<RoutineItem & { exercise_name: string; category: Exercise['category'] }>(
     `select i.*, e.name as exercise_name, e.category from routine_items i join exercises e on e.id = i.exercise_id
-     where i.routine_id = ? order by i.position`,
+     where i.routine_id = ? order by ${PHASE_ORDER}, i.position`,
     routineId,
   );
   return { routine, items };
 }
 
 export type { TierRow };
+
+// SQL sort key: warm-up, technique, strength, cool-down
+export const PHASE_ORDER = "case i.phase when 'warmup' then 0 when 'skill' then 1 when 'strength' then 2 else 3 end";
 
 // Keeps open-ended programs planned ahead: re-plans an active program when less than 8 weeks are left.
 export async function rollForward(db: SQLiteDatabase) {

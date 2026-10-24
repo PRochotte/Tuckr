@@ -3,13 +3,15 @@ import { Check, Download, RotateCcw, Upload } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, Switch, View } from 'react-native';
 
-import { exportCsv, exportJson, lastExport, pickBackupFile, resetAll, restoreBackup } from '@/data/backup';
+import { autoBackup, autoBackupSupported, backupFolderName, exportCsv, exportJson, lastExport, pickBackupFile, pickBackupFolder, resetAll, restoreBackup } from '@/data/backup';
+import { getSetting, setSetting } from '@/data/settings';
+import { reminderSettings, setupNotifications, syncReminders } from '@/notify';
 import { generateDemoHistory } from '@/data/demo';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { updateProfile } from '@/data/profile';
 import { radius, space, useTheme, type ThemeMode } from '@/theme/theme';
 import { tokens, type AccentName } from '@/theme/tokens';
-import { accentName, Button, Card, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
+import { accentName, Button, Card, Chip, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
 import { locale, t, useLanguage, type Lang } from '@/i18n';
 
 
@@ -28,7 +30,28 @@ export default function Settings() {
   const db = useDb();
   const { colors, mode, setMode, accent, setAccent, scheme } = useTheme();
   const { profile, refresh } = useProfile();
-  const { data: last, reload } = useLoad(lastExport);
+  const { data: last, reload: reloadLast } = useLoad(lastExport);
+  const { data: prefs, reload: reloadPrefs } = useLoad(async (d) => ({
+    reminders: await reminderSettings(d),
+    autoOn: (await getSetting(d, 'auto_backup_on')) !== '0',
+    folder: await backupFolderName(d),
+    backupError: (await getSetting(d, 'auto_backup_error')) || null,
+  }));
+  const reload = () => {
+    reloadLast();
+    reloadPrefs();
+  };
+  const switchProps = { trackColor: { true: colors.accent, false: colors.borderInput }, thumbColor: colors.surface, ...{ activeThumbColor: colors.surface } };
+  async function setReminders(patch: { on?: boolean; time?: string }) {
+    if (patch.on && !(await setupNotifications())) {
+      setMessage({ ok: false, text: t('Notifications refusées : autorise-les dans les réglages du téléphone.', 'Notifications refused: allow them in the phone settings.') });
+      return;
+    }
+    if (patch.on != null) await setSetting(db, 'reminders_on', patch.on ? '1' : '0');
+    if (patch.time) await setSetting(db, 'reminder_time', patch.time);
+    await syncReminders(db);
+    reloadPrefs();
+  }
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const { lang, exerciseLang, setLanguage } = useLanguage();
@@ -154,6 +177,35 @@ export default function Settings() {
         </Row>
       </Card>
 
+      {Platform.OS !== 'web' ? (
+        <>
+          <SectionTitle>{t('Rappels', 'Reminders')}</SectionTitle>
+          <Card>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <Text weight="600">{t('Rappel les jours d’entraînement', 'Reminder on training days')}</Text>
+                <Text variant="sm" color="textMuted">
+                  {t('Une notification avec la séance ou la course prévue ce jour-là.', 'A notification with the session or run planned that day.')}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel={t('Rappels', 'Reminders')}
+                value={!!prefs?.reminders.on}
+                onValueChange={(on) => setReminders({ on })}
+                {...switchProps}
+              />
+            </Row>
+            {prefs?.reminders.on ? (
+              <Row wrap>
+                {['07:00', '12:00', '17:00', '18:00', '19:00', '20:00'].map((h) => (
+                  <Chip key={h} label={h} selected={prefs.reminders.time === h} onPress={() => setReminders({ time: h })} />
+                ))}
+              </Row>
+            ) : null}
+          </Card>
+        </>
+      ) : null}
+
       <SectionTitle>{t('Mes données', 'My data')}</SectionTitle>
       <Card>
         <Text color="textMuted">
@@ -196,6 +248,58 @@ export default function Settings() {
             })
           }
         />
+        {autoBackupSupported ? (
+          <View style={{ gap: space[2], marginTop: space[2] }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <View style={{ flex: 1 }}>
+                <Text weight="600">{t('Sauvegarde automatique', 'Automatic backup')}</Text>
+                <Text variant="sm" color="textMuted">
+                  {t('Chaque semaine, à l’ouverture de l’app. Les 4 dernières sont gardées.', 'Every week, when the app opens. The 4 latest are kept.')}
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel={t('Sauvegarde automatique', 'Automatic backup')}
+                value={prefs?.autoOn ?? true}
+                onValueChange={async (v) => {
+                  await setSetting(db, 'auto_backup_on', v ? '1' : '0');
+                  reloadPrefs();
+                }}
+                {...switchProps}
+              />
+            </Row>
+            <Text variant="sm" color="textMuted">
+              {t('Dossier', 'Folder')} :{' '}
+              {prefs?.folder ??
+                t('dans l’app (choisis plutôt un dossier synchronisé, Drive par exemple, pour la garder si tu perds ton téléphone)', 'inside the app (better pick a synced folder, Drive for example, to keep it if you lose your phone)')}
+            </Text>
+            {prefs?.backupError ? (
+              <Text variant="sm" color="danger">
+                {t('Dernier essai échoué', 'Last attempt failed')} : {prefs.backupError}
+              </Text>
+            ) : null}
+            <Row wrap>
+              <Button
+                label={t('Choisir le dossier', 'Pick the folder')}
+                size="sm"
+                variant="secondary"
+                onPress={() => run('folder', async () => ((await pickBackupFolder(db)) ? t('Dossier enregistré.', 'Folder saved.') : undefined))}
+              />
+              <Button
+                label={t('Sauvegarder maintenant', 'Back up now')}
+                size="sm"
+                variant="secondary"
+                loading={busy === 'auto'}
+                onPress={() =>
+                  run('auto', async () => {
+                    const name = await autoBackup(db, true);
+                    if (!name) throw new Error(t('La sauvegarde a échoué : choisis un autre dossier.', 'The backup failed: pick another folder.'));
+                    return `${t('Sauvegarde créée', 'Backup created')} : ${name}`;
+                  })
+                }
+              />
+            </Row>
+          </View>
+        ) : null}
         {message ? (
           <Text variant="sm" color={message.ok ? 'success' : 'danger'} live>
             {message.text}
@@ -206,8 +310,8 @@ export default function Settings() {
         <Text weight="600">{t('Tout réinitialiser', 'Reset everything')}</Text>
         <Text variant="sm" color="textMuted">
           {t(
-            'Efface tes séances, programmes, routines, progression, records et messages du coach, puis relance le test de niveau. La langue et l’apparence sont conservées.',
-            'Erases your sessions, programs, routines, progress, records and coach messages, then restarts the level test. Language and appearance are kept.',
+            'Efface tes séances, programmes, routines, courses, vidéos, progression, records et messages du coach, puis relance le test de niveau. La langue et l’apparence sont conservées.',
+            'Erases your sessions, programs, routines, runs, videos, progress, records and coach messages, then restarts the level test. Language and appearance are kept.',
           )}
         </Text>
         <Button

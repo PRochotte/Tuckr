@@ -4,7 +4,7 @@ import { SCHEMA_LATEST } from './schema';
 import { seedCatalog } from './seed';
 
 export const DATABASE_NAME = 'training.db';
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 // Runs once per app start, before any screen reads the database.
 // Fresh installs get the latest schema in one go; older databases run the steps they miss.
@@ -40,6 +40,39 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
       );
       await db.execAsync('alter table exercise_progress add column next_load real;');
       await seedCatalog(db);
+    }
+    if (version < 4) {
+      // v4: session phases, stagnation counter, running log, progress videos
+      await db.execAsync(
+        "alter table routine_items add column phase text not null default 'strength' check (phase in ('warmup','skill','strength','cooldown'));",
+      );
+      await db.execAsync('alter table exercise_progress add column stall_sessions integer not null default 0;');
+      // the warm-up the program builder already added becomes its own phase
+      await db.execAsync(
+        "update routine_items set phase = 'warmup' where exercise_id in ('ex.cat-cow','ex.jumping-jack') and sets_max = 1 and routine_id in (select id from routines where source = 'generated');",
+      );
+      await db.execAsync(`
+        create table runs (
+          id text primary key,
+          run_on text not null,
+          kind text not null check (kind in ('easy','intervals','tempo','long','race')),
+          distance_km real not null check (distance_km > 0),
+          duration_s integer not null check (duration_s > 0),
+          rpe real check (rpe between 1 and 10),
+          notes text,
+          created_at text not null
+        );
+        create index ix_runs_date on runs (run_on);
+        create table exercise_videos (
+          id text primary key,
+          exercise_id text not null references exercises(id) on delete cascade,
+          file_name text not null,
+          duration_ms integer,
+          note text,
+          recorded_at text not null
+        );
+        create index ix_exercise_videos on exercise_videos (exercise_id, recorded_at);
+      `);
     }
   });
 

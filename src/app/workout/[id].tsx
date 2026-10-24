@@ -3,16 +3,17 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Speech from 'expo-speech';
 import { Check, Info, Pause, Play, SkipForward } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, View } from 'react-native';
+import { Alert, Platform, Vibration, View } from 'react-native';
 
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from '@/data/workouts';
-import { SUPERSET_LABELS } from '@/data/routines';
+import { phaseLabel, SUPERSET_LABELS } from '@/data/routines';
 import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
 import { speechLang, t } from '@/i18n';
+import { cancelNotification, scheduleRestEnd } from '@/notify';
 
 type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
 
@@ -24,7 +25,7 @@ function buildSlots(plan: PlanItem[]): Slot[] {
   while (i < plan.length) {
     const g = plan[i].superset_group;
     let j = i + 1;
-    if (g != null) while (j < plan.length && plan[j].superset_group === g) j++;
+    if (g != null) while (j < plan.length && plan[j].superset_group === g && plan[j].phase === plan[i].phase) j++;
     const run = plan.slice(i, j);
     if (run.length === 1) {
       const item = run[0];
@@ -91,6 +92,8 @@ export default function Workout() {
   // value and hold timer belong to one set: keyed so they reset when the set changes
   const [edit, setEdit] = useState<{ key: string; value: number } | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
+  // id of the scheduled "rest over" notification (see startRest)
+  const restNote = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [holdState, setHoldState] = useState<{ key: string; start: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,10 +119,15 @@ export default function Workout() {
 
   // announce each new set once (speech is the external system this effect syncs with)
   const announced = useRef('');
+  const announcedPhase = useRef<string | null>(null);
   useEffect(() => {
     if (current && !rest && announced.current !== currentKey) {
       announced.current = currentKey;
+      const phase = current.item.phase ?? 'strength';
+      const intro = announcedPhase.current !== phase ? `${phaseLabel(phase)}. ` : '';
+      announcedPhase.current = phase;
       say(
+        intro +
         t(
           `${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.item.next_target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`,
           `${current.item.exercise_name}. Set ${current.setNo}. Target ${current.item.next_target} ${current.item.unit === 'seconds' ? 'seconds' : 'reps'}.`,
@@ -144,6 +152,8 @@ export default function Workout() {
       }
       if (left <= 0) {
         setRest(null);
+        restNote.current = null;
+        if (Platform.OS !== 'web') Vibration.vibrate([0, 400, 200, 400]);
         if (nextName) say(t(`C’est reparti. ${nextName}.`, `Let’s go. ${nextName}.`));
       }
     }, 250);
@@ -151,6 +161,19 @@ export default function Workout() {
   }, [rest, hold, nextName, say]);
 
   const restLeft = rest ? Math.max(0, Math.ceil((rest.until - now) / 1000)) : 0;
+
+  // the scheduled "rest over" notification follows the on-screen rest: replaced on +30 s, cancelled on skip or exit
+  const startRest = useCallback(async (until: number, total: number, next: string | null) => {
+    setRest({ until, total });
+    await cancelNotification(restNote.current);
+    restNote.current = await scheduleRestEnd(Math.round((until - Date.now()) / 1000), next);
+  }, []);
+  const stopRest = useCallback(() => {
+    setRest(null);
+    cancelNotification(restNote.current);
+    restNote.current = null;
+  }, []);
+  useEffect(() => () => void cancelNotification(restNote.current), []);
 
   const holdSecs = hold ? Math.floor((now - hold.start) / 1000) : 0;
 
@@ -163,7 +186,7 @@ export default function Workout() {
     const restSecs = current.restAfter;
     await reload();
     if (nextSlot && restSecs > 0) {
-      setRest({ until: Date.now() + restSecs * 1000, total: restSecs });
+      startRest(Date.now() + restSecs * 1000, restSecs, nextSlot.item.exercise_name);
       say(t(`Repos, ${restSecs} secondes.`, `Rest, ${restSecs} seconds.`));
     }
   }
@@ -181,6 +204,7 @@ export default function Workout() {
       return;
     setBusy(true);
     try {
+      stopRest();
       const summary = await finishWorkout(db, id);
       rememberSummary(id, summary);
       Speech.stop();
@@ -193,6 +217,7 @@ export default function Workout() {
 
   async function abandon() {
     if (!(await confirm(t('Abandonner la séance ?', 'Abandon the workout?'), t('Les séries déjà validées seront perdues pour la progression.', 'Sets already logged will not count towards progression.'), t('Abandonner', 'Abandon')))) return;
+    stopRest();
     await abandonWorkout(db, id);
     Speech.stop();
     router.back();
@@ -234,8 +259,8 @@ export default function Workout() {
           </Ring>
           {current ? <Text color="textMuted">{t(`Ensuite : ${current.item.exercise_name}, série ${current.setNo}`, `Next: ${current.item.exercise_name}, set ${current.setNo}`)}</Text> : null}
           <Row>
-            <Button label="+30 s" variant="secondary" onPress={() => setRest({ until: rest.until + 30000, total: rest.total + 30 })} />
-            <Button label={t('Passer', 'Skip')} onPress={() => setRest(null)} icon={<SkipForward color={colors.onAccent} size={18} />} />
+            <Button label="+30 s" variant="secondary" onPress={() => startRest(rest.until + 30000, rest.total + 30, current?.item.exercise_name ?? null)} />
+            <Button label={t('Passer', 'Skip')} onPress={stopRest} icon={<SkipForward color={colors.onAccent} size={18} />} />
           </Row>
         </Card>
       ) : current ? (
@@ -244,7 +269,7 @@ export default function Workout() {
             <ExerciseFigure key={current.item.exercise_id} exerciseId={current.item.exercise_id} size={76} animate label={current.item.exercise_name} />
             <View style={{ flex: 1 }}>
               <Text variant="sm" color="textMuted">
-                {current.superset ? `Superset ${current.superset} · ` : ''}
+                {phaseLabel(current.item.phase ?? 'strength')} · {current.superset ? `Superset ${current.superset} · ` : ''}
                 {t('Exercice', 'Exercise')} {current.itemIndex + 1}/{data.plan.length} · {t('Série', 'Set')} {current.setNo}/{current.item.sets_max}
               </Text>
               <Text variant="xl">{current.item.exercise_name}</Text>
@@ -334,9 +359,15 @@ export default function Workout() {
         {data.plan.map((it, i) => {
           const n = data.sets.filter((s) => s.exercise_id === it.exercise_id).length;
           const active = current?.itemIndex === i;
+          const heading = i === 0 || data.plan[i - 1].phase !== it.phase;
           return (
+            <View key={it.id} style={{ gap: space[2] }}>
+            {heading ? (
+              <Text variant="xs" weight="700" color="textMuted" style={{ marginTop: i ? space[2] : 0 }}>
+                {phaseLabel(it.phase ?? 'strength').toUpperCase()}
+              </Text>
+            ) : null}
             <View
-              key={it.id}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -352,6 +383,7 @@ export default function Workout() {
                 {n}/{it.sets_max} × {it.next_target} {unitLabel(it.unit)}
                 {loadLabel(it) ? ` · ${loadLabel(it)}` : ''}
               </Text>
+            </View>
             </View>
           );
         })}

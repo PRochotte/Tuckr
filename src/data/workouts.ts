@@ -89,6 +89,8 @@ export type Summary = {
   atTop: { name: string; target: number; unit: string; weighted: boolean }[];
   // mastered at the top of its range: the summary offers a harder variation (or a higher range)
   mastered: { exerciseId: string; name: string; nextName: string | null }[];
+  // no progress for several sessions in a row: the coach suggests a lighter session or a variation
+  stalled: { exerciseId: string; name: string; sessions: number }[];
   unlocks: Unlock[];
 };
 
@@ -96,7 +98,7 @@ export type Summary = {
 export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Promise<Summary> {
   const data = await getWorkout(db, sessionId);
   if (!data) throw new Error(tr('Séance introuvable', 'Workout not found'));
-  const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], atTop: [], mastered: [], unlocks: [] };
+  const summary: Summary = { xp: 0, sets: data.sets.length, prs: [], progressed: [], atTop: [], mastered: [], stalled: [], unlocks: [] };
 
   await db.withTransactionAsync(async () => {
     // guard: finishing twice must not award XP twice
@@ -108,10 +110,12 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       const logged = data.sets.filter((s) => s.exercise_id === item.exercise_id);
       const values = logged.map((s) => s.value);
       if (values.length === 0) continue;
+      // warm-up and cool-down sets prepare or relax: they move no target and set no record
+      if (item.phase === 'warmup' || item.phase === 'cooldown') continue;
 
       // ---- progression: rep-range rule (architecture.md)
-      const p = await db.getFirstAsync<{ next_target: number | null; streak_success: number; streak_fail: number; mastery: number }>(
-        'select next_target, streak_success, streak_fail, mastery from exercise_progress where exercise_id = ?',
+      const p = await db.getFirstAsync<{ next_target: number | null; streak_success: number; streak_fail: number; mastery: number; stall_sessions: number }>(
+        'select next_target, streak_success, streak_fail, mastery, stall_sessions from exercise_progress where exercise_id = ?',
         item.exercise_id,
       );
       const step = item.unit === 'seconds' ? 5 : 1;
@@ -197,9 +201,28 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       const best = Math.max(...values);
       const metric = item.unit;
       const prev = await db.getFirstAsync<{ v: number | null }>('select max(value) as v from personal_records where exercise_id = ? and metric = ?', item.exercise_id, metric);
-      if (prev?.v == null || best > prev.v) {
+      const record = prev?.v == null || best > prev.v;
+      if (record) {
         await db.runAsync('insert into personal_records (id, exercise_id, metric, value, achieved_at) values (?, ?, ?, ?, ?)', uuid(), item.exercise_id, metric, best, t);
         if (prev?.v != null) summary.prs.push({ name: item.exercise_name, value: best, unit: metric });
+      }
+
+      // ---- stagnation: no higher target, load, record or top-of-range session for STALL_AFTER sessions
+      const moved = next !== item.next_target || loadStepped || mastered || record || (hit && success > 0);
+      const stall = moved ? 0 : (p?.stall_sessions ?? 0) + 1;
+      await db.runAsync('update exercise_progress set stall_sessions = ? where exercise_id = ?', stall, item.exercise_id);
+      if (stall >= STALL_AFTER && stall % STALL_AFTER === 0) {
+        summary.stalled.push({ exerciseId: item.exercise_id, name: item.exercise_name, sessions: stall });
+        await addMessage(db, {
+          kind: 'warning',
+          rule: `stall:${item.exercise_id}:${t.slice(0, 10)}`,
+          title: tr(`${item.exercise_name} : ça stagne`, `${item.exercise_name}: stalling`),
+          body: tr(
+            `Aucun progrès depuis ${stall} séances. Une séance plus légère aide souvent à repartir ; sinon, change de variante quelques semaines.`,
+            `No progress for ${stall} sessions. A lighter session often gets things moving again; otherwise switch to a variation for a few weeks.`,
+          ),
+          action: { label: tr('Voir les variantes', 'See variations'), route: `/exercise/${item.exercise_id}`, stall: item.exercise_id },
+        });
       }
       // ---- load record: heaviest added weight on a set that reached the bottom of the range
       if (weighted) {
@@ -243,6 +266,26 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
     }
   });
   return summary;
+}
+
+const STALL_AFTER = 3;
+
+// Accepting the coach's "lighter session": targets go back two steps (load down ~10 %), the counter restarts.
+export async function easeStalled(db: SQLiteDatabase, exerciseId: string) {
+  const items = await db.getAllAsync<{ unit: 'reps' | 'seconds'; target_min: number }>(
+    "select i.unit, i.target_min from routine_items i join routines r on r.id = i.routine_id where i.exercise_id = ? and r.is_archived = 0",
+    exerciseId,
+  );
+  const unit = items[0]?.unit ?? 'reps';
+  const floor = items.length ? Math.min(...items.map((i) => i.target_min)) : 1;
+  const step = unit === 'seconds' ? 5 : 1;
+  await db.runAsync(
+    `update exercise_progress set next_target = max(?, coalesce(next_target, ?) - ?),
+       next_load = case when next_load > 0 then round(next_load * 0.9 / 2.5) * 2.5 when next_load < 0 then next_load else next_load end,
+       stall_sessions = 0, streak_success = 0, streak_fail = 0, updated_at = ? where exercise_id = ?`,
+    floor, floor, 2 * step, nowIso(), exerciseId,
+  );
+  await db.runAsync("update coach_messages set status = 'read' where rule like ? and status = 'new'", `stall:${exerciseId}:%`);
 }
 
 export async function abandonWorkout(db: SQLiteDatabase, sessionId: string) {

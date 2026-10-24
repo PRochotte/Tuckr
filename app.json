@@ -40,12 +40,27 @@
         {
           "backgroundColor": "#F6F4F1",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 140
         }
       ],
       "expo-sqlite",
       "expo-sharing",
-      "./plugins/withShortNativePaths"
+      "./plugins/withShortNativePaths",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "L’app utilise la caméra pour filmer tes figures et suivre tes progrès.",
+          "microphonePermission": "Le micro enregistre le son de tes vidéos d’entraînement.",
+          "photosPermission": "L’app importe des vidéos de ta galerie pour suivre tes progrès."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1F5FD1"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

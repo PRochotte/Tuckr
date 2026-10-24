@@ -6,7 +6,7 @@ import { TextInput, View } from 'react-native';
 import { searchExercises } from '@/data/exercises';
 import { useDb, useLoad } from '@/data/hooks';
 import { addItem } from '@/data/routines';
-import type { Exercise } from '@/data/types';
+import { PHASES, type Exercise, type Phase } from '@/data/types';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Chip, DifficultyMeter, EmptyState, ListRow, Row, Screen, Text } from '@/ui/primitives';
@@ -23,12 +23,13 @@ const categories = (): { value: Exercise['category'] | null; label: string }[] =
 
 // Adds exercises to a routine; stays open so several can be added in a row.
 export default function PickExercise() {
-  const { routine } = useLocalSearchParams<{ routine: string }>();
+  const { routine, phase: phaseParam } = useLocalSearchParams<{ routine: string; phase?: string }>();
+  const phase: Phase = PHASES.includes(phaseParam as Phase) ? (phaseParam as Phase) : 'strength';
   const CATEGORIES = categories();
   const db = useDb();
   const { colors } = useTheme();
   const [text, setText] = useState('');
-  const [category, setCategory] = useState<Exercise['category'] | null>(null);
+  const [category, setCategory] = useState<Exercise['category'] | null>(phase === 'warmup' || phase === 'cooldown' ? 'flexibility' : phase === 'skill' ? 'skill' : null);
   const [onlyMine, setOnlyMine] = useState(true);
   const [added, setAdded] = useState<string[]>([]);
   const [message, setMessage] = useState<string | null>(null);
@@ -94,7 +95,7 @@ export default function PickExercise() {
               }
               onPress={async () => {
                 try {
-                  await addItem(db, routine, e.id);
+                  await addItem(db, routine, e.id, phase);
                   setAdded([...added, e.id]);
                   setMessage(null);
                 } catch (err) {

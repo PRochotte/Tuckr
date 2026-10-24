@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { ChevronRight, Plus } from 'lucide-react-native';
+import { ChevronRight, Footprints, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
 import { listJourneys } from '@/data/programs';
 import { listRoutines, newRoutine } from '@/data/routines';
+import { nextRun } from '@/data/runs';
 import { weekdayShort } from '@/data/util';
 import { radius, space, useTheme } from '@/theme/theme';
 import { Button, Card, EmptyState, ProgressBar, programColor, Row, Screen, Segmented, Text } from '@/ui/primitives';
@@ -22,6 +23,7 @@ export default function Plans() {
   const [tab, setTab] = useState<'programs' | 'routines'>('programs');
   const { data: programs } = useLoad(listJourneys);
   const { data: routines } = useLoad(listRoutines);
+  const { data: run } = useLoad((d) => nextRun(d));
   const active = (programs ?? []).filter((p) => p.status === 'active');
   const others = (programs ?? []).filter((p) => p.status !== 'active');
 
@@ -54,6 +56,18 @@ export default function Plans() {
 
       {tab === 'programs' ? (
         <>
+          <Card onPress={() => router.push('/run')} accessibilityLabel={t('Course à pied', 'Running')}>
+            <Row>
+              <Footprints color={colors.success} size={20} />
+              <View style={{ flex: 1 }}>
+                <Text weight="700">{t('Course à pied', 'Running')}</Text>
+                <Text variant="sm" color="textMuted">
+                  {run ? `${t('Prochaine', 'Next')} : ${run.title}` : t('Enregistre tes sorties et suis ton programme.', 'Log your runs and follow your plan.')}
+                </Text>
+              </View>
+              <ChevronRight color={colors.textMuted} size={18} />
+            </Row>
+          </Card>
           {programs && programs.length === 0 ? (
             <EmptyState
               title={t('Aucun programme', 'No program')}

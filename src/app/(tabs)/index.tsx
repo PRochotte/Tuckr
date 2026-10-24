@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { ChevronRight, Flame, Play } from 'lucide-react-native';
+import { ChevronRight, Flame, Footprints, Play } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import { getMessages, getTrackStates } from '@/coach/engine';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { upcomingSessions } from '@/data/programs';
+import { getRunSettings, nextRun } from '@/data/runs';
 import { addDays, formatDay, levelForXp, localDate, weekday, weekdayShort } from '@/data/util';
 import { startWorkout, weekStats } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
@@ -23,6 +24,9 @@ export default function Today() {
     week: await weekStats(d),
     xp: (await d.getFirstAsync<{ xp: number }>('select xp from profile where id = 1'))?.xp ?? 0,
     open: await d.getFirstAsync<{ id: string; routine_name: string }>("select id, routine_name from workout_sessions where status = 'in_progress' order by started_at desc limit 1"),
+    run: await nextRun(d),
+    runDays: (await getRunSettings(d)).days,
+    ranThisWeek: await d.getAllAsync<{ run_on: string }>('select run_on from runs where run_on >= ?', localDate()),
   }));
 
   const today = localDate();
@@ -63,6 +67,8 @@ export default function Today() {
       <Row gap={1}>
         {Array.from({ length: 7 }, (_, i) => addDays(today, i)).map((d) => {
           const day = (data?.upcoming ?? []).filter((s) => s.scheduled_on === d);
+          const runDay = (data?.runDays ?? []).includes(weekday(d));
+          const ran = (data?.ranThisWeek ?? []).some((r) => r.run_on === d);
           const isT = d === today;
           return (
             <View
@@ -89,6 +95,8 @@ export default function Today() {
                     style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: isT ? colors.onAccent : programColor(s.color, scheme), opacity: s.status === 'done' ? 0.4 : 1 }}
                   />
                 ))}
+                {/* running day: a small square, apart from the program dots */}
+                {runDay ? <View style={{ width: 6, height: 6, borderRadius: 1, backgroundColor: isT ? colors.onAccent : colors.success, opacity: ran ? 0.4 : 1 }} /> : null}
               </View>
             </View>
           );
@@ -148,6 +156,28 @@ export default function Today() {
           action={<Button label={t('Voir les programmes', 'See programs')} onPress={() => router.push('/programs')} />}
         />
       )}
+
+      {data?.run ? (
+        <Card tone={data.run.date === today ? 'accent' : 'default'} onPress={() => router.push('/run')} accessibilityLabel={`${t('Course', 'Run')} : ${data.run.title}`}>
+          <Row>
+            <Footprints color={colors.success} size={20} />
+            <Text variant="sm" color="textMuted">
+              {data.run.date === today ? t('Course aujourd’hui', 'Run today') : `${t('Prochaine course', 'Next run')} · ${formatDay(data.run.date)}`}
+            </Text>
+          </Row>
+          <Text variant="lg">{data.run.title}</Text>
+          {data.run.date === today ? (
+            <>
+              <Text color="textMuted">{data.run.detail}</Text>
+              <Button
+                label={t('Enregistrer ma course', 'Log my run')}
+                variant="secondary"
+                onPress={() => router.push({ pathname: '/run/new', params: { kind: data.run!.kind, km: data.run!.distance_km ? String(data.run!.distance_km) : '' } })}
+              />
+            </>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card>
         <Row>

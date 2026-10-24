@@ -1,7 +1,7 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { createRoutine, defaultItem, estimateMinutes, makeDoable, type ItemDraft } from './programs';
-import type { Exercise, Routine, RoutineItem } from './types';
+import type { Exercise, Phase, Routine, RoutineItem } from './types';
 import { nowIso, uuid } from './util';
 import { t as tr } from '@/i18n';
 
@@ -150,21 +150,21 @@ async function refreshEstimate(db: SQLiteDatabase, routineId: string) {
 }
 
 // ---------- items ----------
-export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId: string) {
+export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId: string, phase: Phase = 'strength') {
   const e = await db.getFirstAsync<Exercise>('select * from exercises where id = ?', exerciseId);
   if (!e) throw new Error('Exercice introuvable');
   // one exercise once per routine: sets are logged per exercise, a duplicate would overwrite them
   const dup = await db.getFirstAsync<{ id: string }>('select id from routine_items where routine_id = ? and exercise_id = ?', routineId, exerciseId);
   if (dup) throw new Error(tr(`${e.name} est déjà dans cette routine : augmente plutôt ses séries.`, `${e.name} is already in this routine: add sets to it instead.`));
   const pos = (await db.getFirstAsync<{ p: number | null }>('select max(position) as p from routine_items where routine_id = ?', routineId))?.p ?? -1;
-  const it = defaultItem(e);
+  const it = defaultItem(e, undefined, true, phase);
   const id = uuid();
   await db.runAsync(
     `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-       rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal')`,
+       rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'normal', ?)`,
     id, routineId, pos + 1, it.exercise_id, null, it.unit, it.sets_min, it.sets_max, it.target_min, it.target_max,
-    it.rest_seconds, null, 0, 'none', null, null, null,
+    it.rest_seconds, null, 0, 'none', null, null, null, phase,
   );
   await refreshEstimate(db, routineId);
   return id;
@@ -172,7 +172,7 @@ export async function addItem(db: SQLiteDatabase, routineId: string, exerciseId:
 
 export type ItemFields = Pick<
   RoutineItem,
-  'unit' | 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'rest_seconds' | 'superset_group' | 'inner_rest_seconds' | 'eccentric' | 'resistance' | 'load_kg' | 'rpe_target' | 'notes' | 'style'
+  'unit' | 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'rest_seconds' | 'superset_group' | 'inner_rest_seconds' | 'eccentric' | 'resistance' | 'load_kg' | 'rpe_target' | 'notes' | 'style' | 'phase'
 >;
 
 export function validateItem(f: ItemFields): string | null {
@@ -191,9 +191,9 @@ export async function updateItem(db: SQLiteDatabase, itemId: string, f: ItemFiel
   const load = f.resistance === 'none' || f.resistance === 'band' ? null : f.load_kg;
   await db.runAsync(
     `update routine_items set unit = ?, sets_min = ?, sets_max = ?, target_min = ?, target_max = ?, rest_seconds = ?, superset_group = ?,
-       inner_rest_seconds = ?, eccentric = ?, resistance = ?, load_kg = ?, rpe_target = ?, notes = ?, style = ? where id = ?`,
+       inner_rest_seconds = ?, eccentric = ?, resistance = ?, load_kg = ?, rpe_target = ?, notes = ?, style = ?, phase = ? where id = ?`,
     f.unit, f.sets_min, f.sets_max, f.target_min, f.target_max, f.rest_seconds, f.superset_group,
-    f.inner_rest_seconds, f.eccentric, f.resistance, load, f.rpe_target, f.notes?.trim() || null, f.style ?? 'normal', itemId,
+    f.inner_rest_seconds, f.eccentric, f.resistance, load, f.rpe_target, f.notes?.trim() || null, f.style ?? 'normal', f.phase ?? 'strength', itemId,
   );
   // a load set by hand wins over the load the progression had reached
   if (before && (before.load_kg !== load || before.resistance !== f.resistance)) {
@@ -214,17 +214,69 @@ export async function deleteItem(db: SQLiteDatabase, itemId: string) {
   await refreshEstimate(db, r.routine_id);
 }
 
-// Swap with the neighbour above (-1) or below (+1). Uses a temporary slot because (routine_id, position) is unique.
+// Swap with the nearest neighbour above (-1) or below (+1) in the same phase.
+// Uses a temporary slot because (routine_id, position) is unique.
 export async function moveItem(db: SQLiteDatabase, itemId: string, dir: -1 | 1) {
-  const r = await db.getFirstAsync<{ routine_id: string; position: number }>('select routine_id, position from routine_items where id = ?', itemId);
+  const r = await db.getFirstAsync<{ routine_id: string; position: number; phase: Phase }>('select routine_id, position, phase from routine_items where id = ?', itemId);
   if (!r) return;
-  const other = await db.getFirstAsync<{ id: string }>('select id from routine_items where routine_id = ? and position = ?', r.routine_id, r.position + dir);
+  const other = await db.getFirstAsync<{ id: string; position: number }>(
+    `select id, position from routine_items where routine_id = ? and phase = ? and position ${dir < 0 ? '<' : '>'} ?
+     order by position ${dir < 0 ? 'desc' : 'asc'} limit 1`,
+    r.routine_id, r.phase, r.position,
+  );
   if (!other) return;
   await db.withTransactionAsync(async () => {
     await db.runAsync('update routine_items set position = -1 where id = ?', itemId);
     await db.runAsync('update routine_items set position = ? where id = ?', r.position, other.id);
-    await db.runAsync('update routine_items set position = ? where id = ?', r.position + dir, itemId);
+    await db.runAsync('update routine_items set position = ? where id = ?', other.position, itemId);
   });
+}
+
+export const phaseLabel = (p: Phase) =>
+  p === 'warmup' ? tr('Échauffement', 'Warm-up') : p === 'skill' ? tr('Technique', 'Technique') : p === 'strength' ? tr('Séance', 'Main work') : tr('Retour au calme', 'Cool-down');
+
+export const phaseHint = (p: Phase) =>
+  p === 'warmup'
+    ? tr('Monter en température et préparer les articulations.', 'Raise the temperature and prepare the joints.')
+    : p === 'skill'
+      ? tr('Travail focus sur les figures, frais et propre : peu de répétitions, longs repos.', 'Focused skill work, fresh and clean: few reps, long rests.')
+      : p === 'strength'
+        ? tr('Le travail de force principal.', 'The main strength work.')
+        : tr('Étirements légers pour finir.', 'Light stretches to finish.');
+
+// Easy exercises picked by the body regions the routine works. Order matters: general first, then joints.
+const WARMUP: Record<'any' | 'upper' | 'core' | 'lower', string[]> = {
+  any: ['ex.jumping-jack'],
+  upper: ['ex.wrist-warmup', 'ex.shoulder-dislocate', 'ex.scapular-pull'],
+  core: ['ex.cat-cow'],
+  lower: ['ex.deep-squat-hold', 'ex.hip-flexor-stretch'],
+};
+const COOLDOWN: Record<'any' | 'upper' | 'core' | 'lower', string[]> = {
+  any: [],
+  upper: ['ex.shoulder-stretch-wall'],
+  core: ['ex.cat-cow'],
+  lower: ['ex.pike-stretch', 'ex.hip-flexor-stretch'],
+};
+
+// Fills the warm-up (or cool-down) of a routine from the regions its technique and strength work use.
+// Exercises already in the routine are skipped. Returns how many were added.
+export async function generatePhase(db: SQLiteDatabase, routineId: string, phase: 'warmup' | 'cooldown'): Promise<number> {
+  const regions = await db.getAllAsync<{ body_region: 'upper' | 'core' | 'lower' }>(
+    `select distinct m.body_region from routine_items i join exercise_muscles em on em.exercise_id = i.exercise_id
+     join muscles m on m.id = em.muscle_id where i.routine_id = ? and i.phase in ('skill','strength')`,
+    routineId,
+  );
+  const table = phase === 'warmup' ? WARMUP : COOLDOWN;
+  const ids = [...table.any, ...(['upper', 'core', 'lower'] as const).filter((r) => regions.some((x) => x.body_region === r)).flatMap((r) => table[r])];
+  let added = 0;
+  for (const id of [...new Set(ids)]) {
+    const known = await db.getFirstAsync('select 1 from exercises where id = ?', id);
+    const dup = await db.getFirstAsync('select 1 from routine_items where routine_id = ? and exercise_id = ?', routineId, id);
+    if (!known || dup) continue;
+    await addItem(db, routineId, id, phase);
+    added++;
+  }
+  return added;
 }
 
 export async function getItem(db: SQLiteDatabase, itemId: string) {

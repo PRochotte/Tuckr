@@ -7,6 +7,7 @@ import { useLoad } from '@/data/hooks';
 import { treesFor } from '@/data/trees';
 import { useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
+import { ExerciseVideos } from '@/ui/ExerciseVideos';
 import { Card, Chip, DifficultyMeter, ListRow, ProgressBar, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 
@@ -79,6 +80,8 @@ export default function ExerciseDetail() {
             </Text> : null}
         </Card>
       ) : null}
+
+      <ExerciseVideos exerciseId={e.id} name={e.name} />
 
       <SectionTitle>{t('Arbre de progression', 'Progression tree')}</SectionTitle>
       {trees.length ? (

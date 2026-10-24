@@ -203,6 +203,7 @@ create table routine_items (
   rpe_target real check (rpe_target between 1 and 10),
   notes text,
   style text not null default 'normal' check (style in ('normal','explosive','pause')),   -- v3
+  phase text not null default 'strength' check (phase in ('warmup','skill','strength','cooldown')),   -- v4: part of the session
   check (sets_max >= sets_min),
   check (target_max >= target_min),
   unique (routine_id, position)
@@ -304,6 +305,7 @@ create table exercise_progress (
   next_sets integer,
   next_target integer,
   next_load real,                    -- v3: load for the next session (weighted / assisted items)
+  stall_sessions integer not null default 0,   -- v4: sessions in a row with no progress
   streak_success integer not null default 0,
   streak_fail integer not null default 0,
   last_done_at text,
@@ -405,4 +407,28 @@ create table coach_messages (
   snooze_until text
 );
 create index ix_coach_messages_status on coach_messages (status, created_at);
+
+-- ===== running (v4) =====
+create table runs (
+  id text primary key,
+  run_on text not null,               -- local date
+  kind text not null check (kind in ('easy','intervals','tempo','long','race')),
+  distance_km real not null check (distance_km > 0),
+  duration_s integer not null check (duration_s > 0),
+  rpe real check (rpe between 1 and 10),
+  notes text,
+  created_at text not null
+);
+create index ix_runs_date on runs (run_on);
+
+-- ===== progress videos (v4): files live in the app's document folder, not in backups =====
+create table exercise_videos (
+  id text primary key,
+  exercise_id text not null references exercises(id) on delete cascade,
+  file_name text not null,
+  duration_ms integer,
+  note text,
+  recorded_at text not null
+);
+create index ix_exercise_videos on exercise_videos (exercise_id, recorded_at);
 `;

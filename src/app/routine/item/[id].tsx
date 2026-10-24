@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Switch, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
-import { getItem, itemSummary, SUPERSET_LABELS, updateItem, validateItem, type ItemFields } from '@/data/routines';
+import { getItem, itemSummary, phaseHint, phaseLabel, SUPERSET_LABELS, updateItem, validateItem, type ItemFields } from '@/data/routines';
+import { PHASES, type Phase } from '@/data/types';
 import { space, useTheme } from '@/theme/theme';
 import { Button, Card, Chip, Field, MiniStepper, Row, Screen, Segmented, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
@@ -37,6 +38,7 @@ export default function ItemEditor() {
     rpe_target: item.rpe_target,
     notes: item.notes,
     style: item.style ?? 'normal',
+    phase: item.phase ?? 'strength',
   };
   const set = (patch: Partial<ItemFields>) => {
     const next = { ...f, ...patch };
@@ -75,6 +77,19 @@ export default function ItemEditor() {
           {itemSummary(f)}
         </Text>
       </Card>
+
+      <SectionTitle>{t('Partie de la séance', 'Part of the session')}</SectionTitle>
+      <Row wrap>
+        {PHASES.map((p) => (
+          <Chip key={p} label={phaseLabel(p)} selected={f.phase === p} onPress={() => set({ phase: p as Phase })} />
+        ))}
+      </Row>
+      <Text variant="sm" color="textMuted">
+        {phaseHint(f.phase)}
+        {f.phase === 'warmup' || f.phase === 'cooldown'
+          ? t(' Ces séries ne comptent ni pour la progression ni pour les records.', ' These sets count neither for progression nor for records.')
+          : ''}
+      </Text>
 
       <SectionTitle>{t('Mesure', 'Measure')}</SectionTitle>
       <Segmented

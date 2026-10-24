@@ -1,11 +1,13 @@
 // Export / import of everything the user created. The catalog is not exported: it ships with the app.
 import * as DocumentPicker from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { SCHEMA_VERSION } from '@/db/migrate';
-import { localDate, nowIso, uuid } from './util';
+import { getSetting, setSetting } from './settings';
+import { daysBetween, localDate, nowIso, uuid } from './util';
+import { deleteAllVideoFiles } from './videos';
 import { t as tr } from '@/i18n';
 
 // Insert order respects foreign keys; deletes run in reverse.
@@ -32,6 +34,7 @@ const USER_TABLES = [
   'user_tracks',
   'tier_unlocks',
   'coach_messages',
+  'runs',
   'backup_log',
 ] as const;
 
@@ -137,10 +140,73 @@ export async function resetAll(db: SQLiteDatabase) {
       if (t === 'settings') await db.runAsync(`delete from settings where key not in (${KEPT_SETTINGS.map(() => '?').join(', ')})`, ...KEPT_SETTINGS);
       else await db.runAsync(`delete from ${t}`);
     }
+    await db.runAsync('delete from exercise_videos');
     await db.runAsync('delete from exercises where is_custom = 1');
     const t = nowIso();
     await db.runAsync('insert into profile (id, created_at, updated_at) values (1, ?, ?)', t, t);
   });
+  deleteAllVideoFiles();
+}
+
+// ---------- automatic backup ----------
+// Once a week at start-up, a JSON backup goes to the folder the user picked (for instance one synced
+// with Google Drive), or to the app's own folder when none is picked. The 4 latest are kept.
+const AUTO_PREFIX = 'entrainement-auto-';
+const AUTO_KEEP = 4;
+
+export const autoBackupSupported = process.env.EXPO_OS !== 'web';
+
+export async function pickBackupFolder(db: SQLiteDatabase): Promise<string | null> {
+  const dir = await Directory.pickDirectoryAsync();
+  if (!dir?.uri) return null;
+  await setSetting(db, 'auto_backup_dir', dir.uri);
+  return dir.uri;
+}
+
+export async function backupFolderName(db: SQLiteDatabase) {
+  const uri = await getSetting(db, 'auto_backup_dir');
+  if (!uri) return null;
+  // content://…/tree/primary%3ADocuments%2FSauvegardes → Documents/Sauvegardes
+  const tail = decodeURIComponent(uri.split('/tree/').pop() ?? uri);
+  return tail.replace(/^primary:/, '');
+}
+
+export async function autoBackup(db: SQLiteDatabase, force = false): Promise<string | null> {
+  if (!autoBackupSupported) return null;
+  if ((await getSetting(db, 'auto_backup_on')) === '0' && !force) return null;
+  const last = await db.getFirstAsync<{ created_at: string }>(
+    "select created_at from backup_log where kind in ('export_json','auto_backup') order by created_at desc limit 1",
+  );
+  if (!force && last && daysBetween(last.created_at.slice(0, 10), localDate()) < 7) return null;
+  // nothing worth saving yet
+  const any = await db.getFirstAsync("select 1 from workout_sessions where status = 'finished' union select 1 from runs limit 1");
+  if (!any && !force) return null;
+
+  const name = `${AUTO_PREFIX}${localDate()}.json`;
+  const content = JSON.stringify(await buildBackup(db));
+  const picked = await getSetting(db, 'auto_backup_dir');
+  let dir: Directory;
+  try {
+    dir = picked ? new Directory(picked) : new Directory(Paths.document, 'backups');
+    if (!picked && !dir.exists) dir.create({ intermediates: true, idempotent: true });
+    const old = dir.list().filter((f): f is File => f instanceof File && (f.name ?? '').startsWith(AUTO_PREFIX));
+    old.filter((f) => f.name === name).forEach((f) => f.delete());
+    const file = picked ? dir.createFile(name, 'application/json') : new File(dir, name);
+    if (!picked) file.create();
+    await file.write(content);
+    const keep = old
+      .filter((f) => f.name !== name)
+      .sort((a, b) => ((a.name ?? '') < (b.name ?? '') ? 1 : -1))
+      .slice(AUTO_KEEP - 1);
+    keep.forEach((f) => f.delete());
+  } catch (e) {
+    // the picked folder may have been removed or its permission revoked
+    await setSetting(db, 'auto_backup_error', `${localDate()} ${(e as Error).message}`);
+    return null;
+  }
+  await setSetting(db, 'auto_backup_error', '');
+  await db.runAsync("insert into backup_log (id, kind, file_name, schema_version, created_at) values (?, 'auto_backup', ?, ?, ?)", uuid(), name, SCHEMA_VERSION, nowIso());
+  return name;
 }
 
 async function insertRow(db: SQLiteDatabase, table: string, row: Record<string, unknown>) {

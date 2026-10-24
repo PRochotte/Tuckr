@@ -94,6 +94,21 @@ export default function SummaryScreen() {
         </Card>
       ) : null}
 
+      {summary?.stalled?.length ? (
+        <Card>
+          <Text weight="700">{t('Ça stagne', 'Stalling')}</Text>
+          {summary.stalled.map((s) => (
+            <Text key={s.exerciseId} color="textMuted">
+              {t(
+                `${s.name} : pas de progrès depuis ${s.sessions} séances. Le coach te propose une séance plus légère ou une variante.`,
+                `${s.name}: no progress for ${s.sessions} sessions. The coach suggests a lighter session or a variation.`,
+              )}
+            </Text>
+          ))}
+          <Button label={t('Voir le coach', 'See the coach')} size="sm" variant="secondary" onPress={() => router.push('/coach')} />
+        </Card>
+      ) : null}
+
       {summary && !summary.progressed.length && !summary.mastered.length && !summary.atTop.length ? (
         <Card>
           <Text color="textMuted">{t('Objectifs inchangés : il faut réussir toutes les séries pour monter d’un cran.', 'Targets unchanged: every set has to hit the target to move up a step.')}</Text>

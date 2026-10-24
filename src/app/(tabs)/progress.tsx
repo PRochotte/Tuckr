@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useLoad } from '@/data/hooks';
+import { formatPace, pace, runKindLabel, runsSince, weeklyRunKm } from '@/data/runs';
 import { dailySets, exerciseSeries, loggedExercises, periodTotals, periodWeeks, weeklyStats } from '@/data/stats';
 import { formatDay, levelForXp, localDate } from '@/data/util';
 import { history, personalRecords } from '@/data/workouts';
@@ -39,6 +40,8 @@ export default function Progress() {
       prs: await personalRecords(d),
       history: await history(d, 20),
       xp: (await d.getFirstAsync<{ xp: number }>('select xp from profile where id = 1'))?.xp ?? 0,
+      runWeeks: await weeklyRunKm(d, weeks),
+      runs: await runsSince(d, weeks),
     }),
     [weeks],
   );
@@ -173,6 +176,27 @@ export default function Progress() {
             />
           </ChartCard>
         </>
+      ) : null}
+
+      {data && data.runs.length ? (
+        <ChartCard title={t('Course à pied', 'Running')} subtitle={t('Kilomètres par semaine, puis allure de chaque sortie', 'Kilometres per week, then the pace of each run')}>
+          <ColumnChart
+            color={colors.success}
+            data={data.runWeeks.map((w) => ({ label: short(w.week), value: w.km, title: `${weekTitle(w.week)} · ${w.runs} ${w.runs > 1 ? t('sorties', 'runs') : t('sortie', 'run')}` }))}
+            describe={(v) => `${v} km`}
+          />
+          <LineChart
+            labels={data.runs.map((r) => short(r.run_on))}
+            titles={data.runs.map((r) => `${formatDay(r.run_on)} · ${runKindLabel(r.kind)} · ${r.distance_km} km`)}
+            series={[{ key: 'pace', name: t('Allure', 'Pace'), color: colors.success, values: data.runs.map((r) => Math.round((pace(r) / 60) * 100) / 100) }]}
+            format={(v) => formatPace(v * 60).replace(' /km', '')}
+            describe={(v) => formatPace(v * 60)}
+          />
+          <DataTable
+            head={['Date', 'Type', 'km', t('Allure', 'Pace')]}
+            rows={[...data.runs].reverse().map((r) => [short(r.run_on), runKindLabel(r.kind), r.distance_km, formatPace(pace(r))])}
+          />
+        </ChartCard>
       ) : null}
 
       <SectionTitle>{t('Records', 'Records')}</SectionTitle>

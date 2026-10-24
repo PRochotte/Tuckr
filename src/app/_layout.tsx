@@ -45,6 +45,8 @@ function Navigator() {
         <Stack.Screen name="routine/item/[id]" options={{ title: t('Réglages', 'Settings') }} />
         <Stack.Screen name="trees" options={{ title: t('Arbres de progression', 'Skill trees') }} />
         <Stack.Screen name="tree/[slug]" options={{ title: t('Arbre', 'Tree') }} />
+        <Stack.Screen name="run/index" options={{ title: t('Course', 'Running') }} />
+        <Stack.Screen name="run/new" options={{ title: t('Nouvelle course', 'New run'), presentation: 'modal' }} />
         <Stack.Screen name="dev/figures" options={{ title: t('Illustrations', 'Illustrations') }} />
       </Stack>
     </>

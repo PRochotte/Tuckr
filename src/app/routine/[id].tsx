@@ -1,14 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { ChevronDown, ChevronUp, Copy, Play, Plus, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Copy, Play, Plus, Sparkles, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
 import { getRoutineWithItems } from '@/data/programs';
-import { deleteItem, deleteRoutine, duplicateRoutine, itemSummary, moveItem, renameRoutine, SUPERSET_LABELS } from '@/data/routines';
+import { deleteItem, deleteRoutine, duplicateRoutine, generatePhase, itemSummary, moveItem, phaseHint, phaseLabel, renameRoutine, SUPERSET_LABELS } from '@/data/routines';
+import { PHASES } from '@/data/types';
 import { startWorkout } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Button, Card, EmptyState, Field, IconButton, qualityColor, Row, Screen, Text } from '@/ui/primitives';
+import { Button, Card, EmptyState, Field, IconButton, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
@@ -70,11 +71,47 @@ export default function RoutineEditor() {
         />
       ) : null}
 
-      {items.map((it, i) => {
-        const prev = items[i - 1];
-        const next = items[i + 1];
-        const inSuperset = it.superset_group != null && (prev?.superset_group === it.superset_group || next?.superset_group === it.superset_group);
+      {PHASES.map((phase) => {
+        const list = items.filter((x) => (x.phase ?? 'strength') === phase);
+        const gen = phase === 'warmup' || phase === 'cooldown' ? phase : null;
+        const hasWork = items.some((x) => x.phase === 'skill' || x.phase === 'strength');
         return (
+          <View key={phase} style={{ gap: space[2] }}>
+            <SectionTitle
+              action={
+                <Button
+                  label={t('Ajouter', 'Add')}
+                  size="sm"
+                  variant="ghost"
+                  icon={<Plus color={colors.accent} size={16} />}
+                  onPress={() => router.push(`/routine/pick?routine=${id}&phase=${phase}`)}
+                />
+              }>
+              {phaseLabel(phase)}
+            </SectionTitle>
+            {!list.length ? (
+              <Text variant="sm" color="textMuted">
+                {phaseHint(phase)}
+              </Text>
+            ) : null}
+            {gen && !list.length && hasWork ? (
+              <Button
+                label={gen === 'warmup' ? t('Générer un échauffement', 'Generate a warm-up') : t('Générer un retour au calme', 'Generate a cool-down')}
+                size="sm"
+                variant="secondary"
+                icon={<Sparkles color={colors.text} size={16} />}
+                onPress={async () => {
+                  const n = await generatePhase(db, id, gen);
+                  if (!n) notify(t('Rien à ajouter : les exercices adaptés sont déjà dans la routine.', 'Nothing to add: the matching exercises are already in the routine.'));
+                  reload();
+                }}
+              />
+            ) : null}
+            {list.map((it, k) => {
+              const prev = list[k - 1];
+              const next = list[k + 1];
+              const inSuperset = it.superset_group != null && (prev?.superset_group === it.superset_group || next?.superset_group === it.superset_group);
+              return (
           <Card key={it.id} style={inSuperset ? { borderLeftWidth: 4, borderLeftColor: colors.accent } : undefined}>
             <Row style={{ alignItems: 'flex-start' }}>
               <View style={{ width: 4, alignSelf: 'stretch', borderRadius: radius.pill, backgroundColor: colors[qualityColor[it.category]] }} />
@@ -90,7 +127,7 @@ export default function RoutineEditor() {
                   </Text>
                 ) : null}
                 <Text weight="700">
-                  {i + 1}. {it.exercise_name}
+                  {it.exercise_name}
                 </Text>
                 <Text variant="sm" color="textMuted">
                   {itemSummary(it)}
@@ -107,18 +144,18 @@ export default function RoutineEditor() {
               <View>
                 <IconButton
                   label={t('Monter', 'Move up')}
-                  icon={<ChevronUp color={i === 0 ? colors.border : colors.textMuted} size={20} />}
+                  icon={<ChevronUp color={k === 0 ? colors.border : colors.textMuted} size={20} />}
                   onPress={async () => {
-                    if (i === 0) return;
+                    if (k === 0) return;
                     await moveItem(db, it.id, -1);
                     reload();
                   }}
                 />
                 <IconButton
                   label={t('Descendre', 'Move down')}
-                  icon={<ChevronDown color={i === items.length - 1 ? colors.border : colors.textMuted} size={20} />}
+                  icon={<ChevronDown color={k === list.length - 1 ? colors.border : colors.textMuted} size={20} />}
                   onPress={async () => {
-                    if (i === items.length - 1) return;
+                    if (k === list.length - 1) return;
                     await moveItem(db, it.id, 1);
                     reload();
                   }}
@@ -135,10 +172,12 @@ export default function RoutineEditor() {
               />
             </Row>
           </Card>
+              );
+            })}
+          </View>
         );
       })}
 
-      <Button label={t('Ajouter un exercice', 'Add an exercise')} icon={<Plus color={colors.onAccent} size={18} />} onPress={() => router.push(`/routine/pick?routine=${id}`)} />
       {items.length ? (
         <Button
           label={t('Faire cette routine maintenant', 'Do this routine now')}
