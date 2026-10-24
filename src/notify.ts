@@ -1,7 +1,6 @@
 // Local notifications only: the end of a rest when the phone is locked, and a weekly reminder
 // on training days. Nothing leaves the phone. On the web every call is a no-op.
-import * as Notifications from 'expo-notifications';
-import { AndroidImportance } from 'expo-notifications';
+import type * as NotificationsModule from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 
@@ -10,7 +9,19 @@ import { getSetting } from '@/data/settings';
 import { addDays, localDate, weekday } from '@/data/util';
 import { t } from '@/i18n';
 
-const native = Platform.OS !== 'web';
+// Loaded on demand: Expo Go on Android lacks some of its native modules and would crash at import.
+let mod: typeof NotificationsModule | null | undefined;
+function notifications() {
+  if (mod === undefined) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- must stay lazy, see above
+      mod = Platform.OS === 'web' ? null : (require('expo-notifications') as typeof NotificationsModule);
+    } catch {
+      mod = null;
+    }
+  }
+  return mod;
+}
 const REST_CHANNEL = 'rest';
 const REMINDER_CHANNEL = 'reminders';
 
@@ -18,7 +29,8 @@ let ready: Promise<boolean> | null = null;
 
 // Asks once for permission and creates the Android channels. Resolves false when refused.
 export function setupNotifications(): Promise<boolean> {
-  if (!native) return Promise.resolve(false);
+  const Notifications = notifications();
+  if (!Notifications) return Promise.resolve(false);
   ready ??= (async () => {
     Notifications.setNotificationHandler({
       // the player already speaks and shows the rest end while it is on screen
@@ -29,12 +41,12 @@ export function setupNotifications(): Promise<boolean> {
     });
     await Notifications.setNotificationChannelAsync(REST_CHANNEL, {
       name: t('Fin du repos', 'Rest finished'),
-      importance: AndroidImportance.HIGH,
+      importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 400, 200, 400],
     });
     await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
       name: t('Rappels de séance', 'Workout reminders'),
-      importance: AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.DEFAULT,
     });
     const current = await Notifications.getPermissionsAsync();
     if (current.granted) return true;
@@ -46,7 +58,8 @@ export function setupNotifications(): Promise<boolean> {
 
 // ---------- rest timer ----------
 export async function scheduleRestEnd(seconds: number, next: string | null): Promise<string | null> {
-  if (!native || seconds <= 0 || !(await setupNotifications())) return null;
+  const Notifications = notifications();
+  if (!Notifications || seconds <= 0 || !(await setupNotifications())) return null;
   return Notifications.scheduleNotificationAsync({
     content: {
       title: t('Repos terminé', 'Rest over'),
@@ -58,7 +71,7 @@ export async function scheduleRestEnd(seconds: number, next: string | null): Pro
 }
 
 export async function cancelNotification(id: string | null) {
-  if (native && id) await Notifications.cancelScheduledNotificationAsync(id).catch(() => {});
+  if (id) await notifications()?.cancelScheduledNotificationAsync(id).catch(() => {});
 }
 
 // ---------- weekly reminders ----------
@@ -71,7 +84,8 @@ export async function reminderSettings(db: SQLiteDatabase) {
 // Rebuilds the reminders from the active programs and the running days. Called at start-up and
 // whenever reminders, programs or running days change.
 export async function syncReminders(db: SQLiteDatabase) {
-  if (!native) return;
+  const Notifications = notifications();
+  if (!Notifications) return;
   const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
   for (const n of scheduled) if (n.content.data?.kind === 'reminder') await cancelNotification(n.identifier);
   const { on, time } = await reminderSettings(db);
