@@ -36,7 +36,10 @@ export default function PickExercise() {
   const { data } = useLoad(
     async (d) => {
       const loc = onlyMine ? await d.getFirstAsync<{ id: string }>('select id from locations where is_default = 1') : null;
-      return searchExercises(d, { text, category, atLocation: loc?.id ?? null });
+      const list = await searchExercises(d, { text, category, atLocation: loc?.id ?? null });
+      // say how many the equipment filter hides, or a missing exercise looks absent from the catalogue
+      const hidden = loc ? (await searchExercises(d, { text, category, atLocation: null })).length - list.length : 0;
+      return { list, hidden };
     },
     [text, category, onlyMine],
   );
@@ -74,12 +77,20 @@ export default function PickExercise() {
           {message}
         </Text>
       ) : null}
-      {data && data.length === 0 ? <EmptyState
+      {data?.hidden ? (
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Text variant="sm" color="textMuted" style={{ flex: 1 }}>
+            {data.hidden} {t('exercice(s) caché(s) : il te manque le matériel', 'exercise(s) hidden: you lack the equipment')}
+          </Text>
+          <Button label={t('Tout afficher', 'Show all')} size="sm" variant="secondary" onPress={() => setOnlyMine(false)} />
+        </Row>
+      ) : null}
+      {data && data.list.length === 0 ? <EmptyState
           title={t('Aucun exercice', 'No exercise')}
           body={t('Essaie un autre mot, ou retire le filtre « Avec mon matériel ».', 'Try another word, or remove the “With my equipment” filter.')}
         /> : null}
       <View style={{ gap: space[2] }}>
-        {(data ?? []).map((e) => {
+        {(data?.list ?? []).map((e) => {
           const n = added.filter((x) => x === e.id).length;
           return (
             <ListRow
