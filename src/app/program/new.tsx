@@ -112,6 +112,8 @@ export default function NewProgram() {
               </Text>
               <Text variant="xs" color="textMuted">
                 {tpl.days.map(([d]) => weekdayShort()[d - 1]).join(' · ')}
+                {tpl.runDays ? ` · ${t('course', 'runs')} ${tpl.runDays.map((d) => weekdayShort()[d - 1]).join(' · ')}` : ''}
+                {tpl.weeks ? ` · ${tpl.weeks} ${t('semaines', 'weeks')}` : ''}
               </Text>
             </Card>
           ))}

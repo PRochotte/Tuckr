@@ -12,6 +12,7 @@ import { t } from '@/i18n';
 
 const durations = (): { label: string; value: number | null }[] => [
   { label: t('4 sem.', '4 wk'), value: 4 },
+  { label: t('6 sem.', '6 wk'), value: 6 },
   { label: t('8 sem.', '8 wk'), value: 8 },
   { label: t('12 sem.', '12 wk'), value: 12 },
   { label: t('Sans fin', 'Open-ended'), value: null },

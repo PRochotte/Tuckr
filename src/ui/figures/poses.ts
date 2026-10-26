@@ -139,6 +139,8 @@ export const FIGURES: Record<string, Figure> = {
   'dead-hang': fig(hang(), undefined, [bar()]),
   'scapular-pull': fig(hang(), hang({ hip: [60, 61] }), [bar()]),
   'australian-row': fig(plank([20, G], -13.1, [80, 60]), plank([20, G], -30.5, [80, 60]), [floor, bar(80, 60)]),
+  'table-row': fig(plank([20, G], -13.1, [80, 60]), plank([20, G], -30.5, [80, 60]), [floor, bar(80, 60)]),
+  'door-row': fig(plank([30, G], -68, [78, 44]), plank([30, G], -60, [78, 44]), [floor, { k: 'wall', x: 80.5 }]),
   'ring-row': fig(plank([20, G], -13.1, [80, 60]), plank([20, G], -30.5, [80, 60]), [floor, ...ring]),
   'negative-pull-up': fig(pullTop(), hang(), [bar()]),
   'band-pull-up': fig(hang(), pullTop(), [bar(), { k: 'band', from: [60, 10], joint: 'foot' }]),

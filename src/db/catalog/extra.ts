@@ -39,6 +39,8 @@ export const EXTRA_EXERCISES: Ex[] = [
   { slug: 'bulgarian-dip', name: 'Dips bulgares aux anneaux', cat: 'strength', disc: 'gymnastics', diff: 7, q: [8, 4, 1, 5], mu: ['chest', 'shoulders', 'triceps'], eq: ['rings'], desc: 'Dips aux anneaux en écartant les anneaux en bas pour une amplitude maximale.', cues: ['Descente lente', 'Ne pas forcer l’étirement'] },
 
   // ---------- pull: advanced and levers ----------
+  { slug: 'table-row', name: 'Rowing sous une table', cat: 'strength', disc: 'calisthenics', diff: 2, q: [4, 0, 1, 1], mu: ['upper-back', 'lats', 'biceps'], desc: 'Allongé sous une table solide, mains au bord du plateau, tirer la poitrine vers la table.', cues: ['Vérifier que la table ne bascule pas', 'Corps gainé', 'Coudes vers l’arrière'] },
+  { slug: 'door-row', name: 'Tirage à la porte', cat: 'strength', disc: 'calisthenics', diff: 1, q: [3, 0, 1, 1], mu: ['upper-back', 'biceps', 'lats'], desc: 'Une serviette passée autour des deux poignées d’une porte bien fermée, pieds près de la porte, se pencher en arrière puis tirer.', cues: ['Porte fermée à clé', 'Plus les pieds avancent, plus c’est dur'] },
   { slug: 'ring-row', name: 'Rowing aux anneaux', cat: 'strength', disc: 'calisthenics', diff: 2, q: [4, 0, 1, 2], mu: ['upper-back', 'biceps', 'lats'], eq: ['rings'], desc: 'Corps incliné sous les anneaux, tirer la poitrine vers les mains.', cues: ['Corps gainé', 'Coudes près du corps'] },
   { slug: 'wide-pull-up', name: 'Traction prise large', cat: 'strength', disc: 'calisthenics', diff: 6, q: [7, 1, 1, 1], mu: ['lats', 'upper-back'], eq: ['pullup-bar'], desc: 'Traction avec les mains nettement plus écartées que les épaules.', cues: ['Poitrine vers la barre', 'Pas d’élan'] },
   { slug: 'chest-to-bar', name: 'Traction poitrine à la barre', cat: 'strength', disc: 'calisthenics', diff: 6, q: [8, 0, 1, 1], mu: ['lats', 'upper-back', 'biceps'], eq: ['pullup-bar'], desc: 'Traction jusqu’à toucher la barre avec le haut de la poitrine.', cues: ['Tirer les coudes vers les hanches'] },
@@ -155,7 +157,7 @@ export const EXTRA_TREE: [string, string][] = [
   // dips
   ['dip', 'straight-bar-dip'], ['dip', 'korean-dip'], ['dip', 'impossible-dip'], ['ring-dip', 'bulgarian-dip'], ['bulgarian-dip', 'iron-cross'],
   // pull
-  ['ring-row', 'negative-pull-up'], ['australian-row', 'ring-row'],
+  ['ring-row', 'negative-pull-up'], ['australian-row', 'ring-row'], ['door-row', 'table-row'], ['table-row', 'australian-row'],
   ['pull-up', 'wide-pull-up'], ['wide-pull-up', 'typewriter-pull-up'], ['typewriter-pull-up', 'archer-pull-up'],
   ['pull-up', 'chest-to-bar'], ['chest-to-bar', 'high-pull-up'], ['pull-up', 'explosive-pull-up'], ['explosive-pull-up', 'high-pull-up'],
   ['pull-up', 'commando-pull-up'], ['archer-pull-up', 'one-arm-negative'], ['one-arm-negative', 'one-arm-pull-up'],

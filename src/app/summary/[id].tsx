@@ -1,12 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { TrendingUp, Trophy } from 'lucide-react-native';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { useLoad } from '@/data/hooks';
+import { useDb, useLoad } from '@/data/hooks';
 import { recallSummary } from '@/data/summaryCache';
+import { PAIN_AREAS, painLabel, saveSessionNotes, type PainArea } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
 import { HarderOffer } from '@/ui/HarderOffer';
-import { Button, Card, Row, Screen, Text } from '@/ui/primitives';
+import { Button, Card, Chip, Field, Row, Screen, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 
 const unitText = (u: string) => (u === 'seconds' ? 's' : u === 'reps' ? t('rép.', 'reps') : u);
@@ -15,14 +17,21 @@ export default function SummaryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
   const summary = recallSummary(id);
+  const db = useDb();
   const { data } = useLoad(
     (d) =>
-      d.getFirstAsync<{ routine_name: string; started_at: string; ended_at: string | null; xp_earned: number; sets: number }>(
-        'select routine_name, started_at, ended_at, xp_earned, (select count(*) from set_logs where workout_session_id = w.id) as sets from workout_sessions w where id = ?',
+      d.getFirstAsync<{ routine_name: string; started_at: string; ended_at: string | null; xp_earned: number; sets: number; notes: string | null; pain: string | null }>(
+        'select routine_name, started_at, ended_at, xp_earned, notes, pain, (select count(*) from set_logs where workout_session_id = w.id) as sets from workout_sessions w where id = ?',
         id,
       ),
     [id],
   );
+  // notes and sore areas, typed once: null means "not edited yet, show what is saved"
+  const [notes, setNotes] = useState<string | null>(null);
+  const [pain, setPain] = useState<PainArea[] | null>(null);
+  const [saved, setSaved] = useState(false);
+  const shownPain = pain ?? ((data?.pain?.split(',').filter(Boolean) as PainArea[] | undefined) ?? []);
+  const shownNotes = notes ?? data?.notes ?? '';
   const minutes = data?.ended_at ? Math.max(1, Math.round((Date.parse(data.ended_at) - Date.parse(data.started_at)) / 60000)) : null;
 
   return (
@@ -114,6 +123,36 @@ export default function SummaryScreen() {
           <Text color="textMuted">{t('Objectifs inchangés : il faut réussir toutes les séries pour monter d’un cran.', 'Targets unchanged: every set has to hit the target to move up a step.')}</Text>
         </Card>
       ) : null}
+
+      <Card>
+        <Text weight="700">{t('Comment ça s’est passé ?', 'How did it go?')}</Text>
+        <Field label={t('Notes (sommeil, énergie, sensations…)', 'Notes (sleep, energy, feelings…)')} value={shownNotes} onChangeText={setNotes} />
+        <Text variant="sm" color="textMuted">
+          {t('Une douleur pendant la séance ?', 'Any pain during the session?')}
+        </Text>
+        <Row wrap gap={1}>
+          {PAIN_AREAS.map((a) => (
+            <Chip
+              key={a}
+              label={painLabel(a)}
+              selected={shownPain.includes(a)}
+              onPress={() => setPain(shownPain.includes(a) ? shownPain.filter((x) => x !== a) : [...shownPain, a])}
+            />
+          ))}
+        </Row>
+        <Button
+          label={saved ? t('Enregistré', 'Saved') : t('Enregistrer', 'Save')}
+          size="sm"
+          variant="secondary"
+          disabled={notes == null && pain == null}
+          onPress={async () => {
+            await saveSessionNotes(db, id, shownNotes, shownPain);
+            setSaved(true);
+            setNotes(null);
+            setPain(null);
+          }}
+        />
+      </Card>
 
       <Button label={t('Retour à l’accueil', 'Back to home')} size="lg" onPress={() => router.replace('/')} />
     </Screen>

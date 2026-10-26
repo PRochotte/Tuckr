@@ -2,6 +2,7 @@
 // after each workout, and writes short guidance messages.
 import type { SQLiteDatabase } from 'expo-sqlite';
 
+import { daysSinceTest, TEST_EVERY_DAYS } from '@/data/measures';
 import { addDays, daysBetween, localDate, nowIso, uuid } from '@/data/util';
 import { EMPTY_QUIZ, type QuizAnswers } from './quiz';
 import { t as tr } from '@/i18n';
@@ -160,6 +161,19 @@ export async function runDailyRules(db: SQLiteDatabase) {
         body: tr(`Ta dernière séance date de ${gap} jours. Pour la première, vise environ 80 % de tes répétitions habituelles.`, `Your last session was ${gap} days ago. For the first one back, aim for about 80% of your usual reps.`),
       });
     }
+  }
+
+  // monthly test: once there is some training to measure, every 4 weeks
+  const since = await daysSinceTest(db);
+  const trained = await db.getFirstAsync<{ n: number }>("select count(*) as n from workout_sessions where status = 'finished'");
+  if ((trained?.n ?? 0) >= 2 && (since == null || since >= TEST_EVERY_DAYS)) {
+    await addMessage(db, {
+      kind: 'checkin',
+      rule: `test:${today.slice(0, 7)}`,
+      title: tr('C’est l’heure du test du mois', 'Time for the monthly test'),
+      body: tr('Tractions, dips, pompes, squats et L-sit au maximum, plus ton poids : 15 minutes pour mesurer tes progrès.', 'Max pull-ups, dips, push-ups, squats and L-sit, plus your weight: 15 minutes to measure your progress.'),
+      action: { label: tr('Faire le test', 'Take the test'), route: '/test' },
+    });
   }
 
   const placed = await db.getFirstAsync<{ at: string | null }>("select min(last_checked_at) as at from user_tracks");

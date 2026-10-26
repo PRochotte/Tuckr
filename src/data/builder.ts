@@ -4,6 +4,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { materialize } from './programs';
 import { createRoutineFromTemplate, programTemplates } from './routines';
+import { getRunSettings, saveRunSettings } from './runs';
 import type { Journey } from './types';
 import { localDate, nowIso, uuid } from './util';
 import { t as tr } from '@/i18n';
@@ -106,7 +107,8 @@ export async function createProgramFromTemplate(db: SQLiteDatabase, key: string)
   let swapped = 0;
   await db.withTransactionAsync(async () => {
     programId = await createCustomProgram(db, tpl.name, tpl.color);
-    await db.runAsync('update journeys set description = ? where id = ?', tpl.description, programId);
+    await db.runAsync('update journeys set description = ?, duration_weeks = ? where id = ?', tpl.description, tpl.weeks ?? null, programId);
+    if (tpl.runDays) await saveRunSettings(db, { ...(await getRunSettings(db)), days: tpl.runDays });
     const made = new Map<string, string>();
     for (const [day, routineKey] of tpl.days) {
       if (!made.has(routineKey)) {

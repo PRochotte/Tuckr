@@ -27,6 +27,23 @@ async function setsSince(db: SQLiteDatabase, since: string) {
 
 export type WeekPoint = { week: string; sets: number; sessions: number; minutes: number; strength: number; flexibility: number; cardio: number; balance: number };
 
+// Weeks in a row with at least one finished session or run, counting back from this week
+// (an empty current week does not break the streak yet).
+export async function weekStreak(db: SQLiteDatabase): Promise<number> {
+  const rows = await db.getAllAsync<{ d: string }>(
+    "select substr(started_at, 1, 10) as d from workout_sessions where status = 'finished' union select run_on as d from runs",
+  );
+  const weeks = new Set(rows.map((r) => weekStart(r.d)));
+  let w = weekStart(localDate());
+  if (!weeks.has(w)) w = addDays(w, -7);
+  let n = 0;
+  while (weeks.has(w)) {
+    n++;
+    w = addDays(w, -7);
+  }
+  return n;
+}
+
 export async function weeklyStats(db: SQLiteDatabase, weeks: number): Promise<WeekPoint[]> {
   const ws = periodWeeks(weeks);
   const rows = await setsSince(db, new Date(`${ws[0]}T00:00:00`).toISOString());

@@ -4,7 +4,7 @@ import { SCHEMA_LATEST } from './schema';
 import { seedCatalog } from './seed';
 
 export const DATABASE_NAME = 'training.db';
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 // Runs once per app start, before any screen reads the database.
 // Fresh installs get the latest schema in one go; older databases run the steps they miss.
@@ -73,6 +73,24 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
         );
         create index ix_exercise_videos on exercise_videos (exercise_id, recorded_at);
       `);
+    }
+    if (version < 5) {
+      // v5: session formats, changes made during a session, pain notes, monthly test and body measurements
+      await db.execAsync(`
+        alter table routines add column format text not null default 'sets' check (format in ('sets','emom','amrap','pyramid'));
+        alter table routines add column format_minutes integer check (format_minutes > 0);
+        alter table workout_sessions add column pain text;
+        alter table workout_sessions add column plan_edits text;
+        create table measurements (
+          id text primary key,
+          measured_on text not null,
+          kind text not null,
+          value real not null check (value >= 0),
+          created_at text not null
+        );
+        create index ix_measurements on measurements (kind, measured_on);
+      `);
+      await seedCatalog(db);
     }
   });
 

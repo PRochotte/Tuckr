@@ -5,10 +5,10 @@ import { Alert, View } from 'react-native';
 
 import { addSlot } from '@/data/builder';
 import { useDb, useLoad } from '@/data/hooks';
-import { createRoutineFromTemplate, listRoutines, newRoutine, routineTemplates } from '@/data/routines';
+import { createRoutineFromTemplate, listRoutines, newRoutine, routineTemplates, templateGroups, type TemplateGroup } from '@/data/routines';
 import { weekdayLong } from '@/data/util';
 import { useTheme } from '@/theme/theme';
-import { Button, Card, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { Button, Card, Chip, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 
 // Picks the routine for one day of a program: an existing one, a new empty one, or a template.
@@ -19,6 +19,9 @@ export default function ChooseRoutine() {
   const { colors } = useTheme();
   const { data: routines } = useLoad(listRoutines);
   const [busy, setBusy] = useState(false);
+  const [group, setGroup] = useState<TemplateGroup>('fullbody');
+  const [gear, setGear] = useState<'all' | 'none' | 'bar'>('all');
+  const templates = routineTemplates().filter((tpl) => tpl.group === group && (gear === 'all' || tpl.gear === gear));
 
   async function choose(routineId: string, thenEdit = false) {
     setBusy(true);
@@ -62,7 +65,22 @@ export default function ChooseRoutine() {
       <Text variant="sm" color="textMuted">
         {t('Crée une nouvelle routine modifiable, adaptée à ton matériel.', 'Creates a new editable routine, adapted to your equipment.')}
       </Text>
-      {routineTemplates().map((tpl) => (
+      <Row wrap gap={1}>
+        {templateGroups().map((g) => (
+          <Chip key={g.value} label={g.label} selected={group === g.value} onPress={() => setGroup(g.value)} />
+        ))}
+      </Row>
+      <Row wrap gap={1}>
+        <Chip label={t('Tout', 'All')} selected={gear === 'all'} onPress={() => setGear('all')} />
+        <Chip label={t('Sans matériel', 'No equipment')} selected={gear === 'none'} onPress={() => setGear('none')} />
+        <Chip label={t('Barre et barres parallèles', 'Bar and parallel bars')} selected={gear === 'bar'} onPress={() => setGear('bar')} />
+      </Row>
+      {templates.length ? null : (
+        <Text variant="sm" color="textMuted">
+          {t('Aucun modèle avec ce matériel dans cette catégorie.', 'No template with this equipment in this category.')}
+        </Text>
+      )}
+      {templates.map((tpl) => (
         <Card
           key={tpl.key}
           accessibilityLabel={`${t('Modèle', 'Template')} ${tpl.name}`}
@@ -73,7 +91,11 @@ export default function ChooseRoutine() {
           }}>
           <Text weight="700">{tpl.name}</Text>
           <Text variant="sm" color="textMuted">
-            {tpl.description} · {tpl.items.length} {t('exercices', 'exercises')}
+            {tpl.description}
+          </Text>
+          <Text variant="xs" color="textMuted">
+            {tpl.gear === 'none' ? t('Sans matériel', 'No equipment') : t('Barre', 'Bar')} · {tpl.items.length} {t('exercices', 'exercises')}
+            {tpl.format ? ` · ${tpl.format.toUpperCase()}${tpl.minutes ? ` ${tpl.minutes} min` : ''}` : ''}
           </Text>
         </Card>
       ))}

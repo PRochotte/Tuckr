@@ -35,6 +35,7 @@ const USER_TABLES = [
   'tier_unlocks',
   'coach_messages',
   'runs',
+  'measurements',
   'backup_log',
 ] as const;
 

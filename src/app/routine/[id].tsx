@@ -5,11 +5,11 @@ import { Alert, Platform, Pressable, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
 import { getRoutineWithItems } from '@/data/programs';
-import { deleteItem, deleteRoutine, duplicateRoutine, generatePhase, itemSummary, moveItem, phaseHint, phaseLabel, renameRoutine, SUPERSET_LABELS } from '@/data/routines';
-import { PHASES } from '@/data/types';
+import { deleteItem, deleteRoutine, duplicateRoutine, formatHint, formatName, generatePhase, itemSummary, moveItem, phaseHint, phaseLabel, renameRoutine, setRoutineFormat, SUPERSET_LABELS } from '@/data/routines';
+import { PHASES, type RoutineFormat } from '@/data/types';
 import { startWorkout } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
-import { Button, Card, EmptyState, Field, IconButton, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
+import { Button, Card, Chip, EmptyState, Field, IconButton, NumberField, qualityColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 
 function confirm(title: string, body: string, ok: string): Promise<boolean> {
@@ -63,6 +63,39 @@ export default function RoutineEditor() {
         {items.length} {t('exercice', 'exercise')}{items.length > 1 ? 's' : ''}
         {r.est_minutes ? t(` · environ ${r.est_minutes} min`, ` · about ${r.est_minutes} min`) : ''}
       </Text>
+
+      <Card>
+        <Text weight="600">{t('Format', 'Format')}</Text>
+        <Row wrap gap={1}>
+          {(['sets', 'emom', 'amrap', 'pyramid'] as RoutineFormat[]).map((f) => (
+            <Chip
+              key={f}
+              label={formatName(f)}
+              selected={(r.format ?? 'sets') === f}
+              onPress={async () => {
+                await setRoutineFormat(db, id, f, r.format_minutes);
+                reload();
+              }}
+            />
+          ))}
+        </Row>
+        <Text variant="sm" color="textMuted">
+          {formatHint(r.format ?? 'sets')}
+        </Text>
+        {r.format === 'emom' || r.format === 'amrap' ? (
+          <NumberField
+            label={t('Durée', 'Length')}
+            value={r.format_minutes ?? 10}
+            onChange={async (v) => {
+              await setRoutineFormat(db, id, r.format, v);
+              reload();
+            }}
+            step={1}
+            max={60}
+            unit="min"
+          />
+        ) : null}
+      </Card>
 
       {!items.length ? (
         <EmptyState

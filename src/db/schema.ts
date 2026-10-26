@@ -175,6 +175,8 @@ create table routines (
   description text,
   source text not null check (source in ('builtin','generated','custom','imported')),
   est_minutes integer check (est_minutes > 0),
+  format text not null default 'sets' check (format in ('sets','emom','amrap','pyramid')),  -- v5: how the main work is run
+  format_minutes integer check (format_minutes > 0),  -- EMOM / AMRAP length
   location_id text references locations(id) on delete set null,
   is_archived integer not null default 0,
   created_at text not null,
@@ -271,7 +273,9 @@ create table workout_sessions (
   ended_at text,
   status text not null default 'in_progress' check (status in ('in_progress','finished','abandoned')),
   xp_earned integer not null default 0,
-  notes text
+  notes text,
+  pain text,                         -- v5: comma list of sore areas noted after the session
+  plan_edits text                    -- v5: JSON of changes made during the session (added, replaced, skipped, extra sets)
 );
 create index ix_workout_sessions_started on workout_sessions (started_at);
 create index ix_workout_sessions_planned on workout_sessions (planned_session_id);
@@ -407,6 +411,16 @@ create table coach_messages (
   snooze_until text
 );
 create index ix_coach_messages_status on coach_messages (status, created_at);
+
+-- ===== measurements (v5): monthly test results, body weight, waist =====
+create table measurements (
+  id text primary key,
+  measured_on text not null,          -- local date
+  kind text not null,                 -- bodyweight, waist, max_pullups, max_dips, max_pushups, lsit_hold, max_squats
+  value real not null check (value >= 0),
+  created_at text not null
+);
+create index ix_measurements on measurements (kind, measured_on);
 
 -- ===== running (v4) =====
 create table runs (

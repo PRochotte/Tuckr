@@ -4,13 +4,14 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useLoad } from '@/data/hooks';
+import { listMeasures, measureInfo, TEST_KINDS, type MeasureKind } from '@/data/measures';
 import { formatPace, pace, runKindLabel, runsSince, weeklyRunKm } from '@/data/runs';
-import { dailySets, exerciseSeries, loggedExercises, periodTotals, periodWeeks, weeklyStats } from '@/data/stats';
+import { dailySets, exerciseSeries, loggedExercises, periodTotals, periodWeeks, weeklyStats, weekStreak } from '@/data/stats';
 import { formatDay, levelForXp, localDate } from '@/data/util';
 import { history, personalRecords } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
 import { CalendarHeatmap, ChartCard, ColumnChart, compact, DataTable, LineChart, StatTile } from '@/ui/charts';
-import { Card, Chip, EmptyState, ProgressBar, Row, Screen, SectionTitle, Segmented, Text } from '@/ui/primitives';
+import { Button, Card, Chip, EmptyState, ProgressBar, Row, Screen, SectionTitle, Segmented, Text } from '@/ui/primitives';
 import { locale, t } from '@/i18n';
 
 const periods = () => [
@@ -28,6 +29,7 @@ export default function Progress() {
   const [weeks, setWeeks] = useState(12);
   const [exercise, setExercise] = useState<string | null>(null);
   const [metric, setMetric] = useState<'reps' | 'load'>('reps');
+  const [testKind, setTestKind] = useState<MeasureKind>('max_pullups');
   const today = localDate();
 
   // the period filter scopes every chart and tile below it
@@ -42,6 +44,8 @@ export default function Progress() {
       xp: (await d.getFirstAsync<{ xp: number }>('select xp from profile where id = 1'))?.xp ?? 0,
       runWeeks: await weeklyRunKm(d, weeks),
       runs: await runsSince(d, weeks),
+      streak: await weekStreak(d),
+      measures: await listMeasures(d, [...TEST_KINDS, 'bodyweight', 'waist']),
     }),
     [weeks],
   );
@@ -72,6 +76,7 @@ export default function Progress() {
         <StatTile label={t('Séries', 'Sets')} value={compact(data?.totals.sets ?? 0)} />
         <StatTile label={t('Temps d’entraînement', 'Training time')} value={`${Math.floor((data?.totals.minutes ?? 0) / 60)} h ${String((data?.totals.minutes ?? 0) % 60).padStart(2, '0')}`} />
         <StatTile label={t('Records battus', 'Records beaten')} value={String(data?.totals.prs ?? 0)} />
+        <StatTile label={t('Semaines d’affilée', 'Weeks in a row')} value={String(data?.streak ?? 0)} />
       </Row>
 
       <Card>
@@ -196,6 +201,47 @@ export default function Progress() {
             head={['Date', 'Type', 'km', t('Allure', 'Pace')]}
             rows={[...data.runs].reverse().map((r) => [short(r.run_on), runKindLabel(r.kind), r.distance_km, formatPace(pace(r))])}
           />
+        </ChartCard>
+      ) : null}
+
+      <ChartCard title={t('Test du mois', 'Monthly test')} subtitle={t('Ton maximum à chaque test', 'Your max at each test')}>
+        <Row wrap gap={1}>
+          {TEST_KINDS.map((k) => (
+            <Chip key={k} label={measureInfo(k).label} selected={testKind === k} onPress={() => setTestKind(k)} />
+          ))}
+        </Row>
+        {(() => {
+          const pts = (data?.measures ?? []).filter((m) => m.kind === testKind);
+          return pts.length ? (
+            <LineChart
+              labels={pts.map((p) => short(p.measured_on))}
+              titles={pts.map((p) => formatDay(p.measured_on))}
+              series={[{ key: testKind, name: measureInfo(testKind).label, color: colors.accent, values: pts.map((p) => p.value) }]}
+              describe={(v) => `${v} ${measureInfo(testKind).unit}`}
+            />
+          ) : (
+            <Text variant="sm" color="textMuted">
+              {t('Pas encore de mesure pour ce test.', 'No result for this test yet.')}
+            </Text>
+          );
+        })()}
+        <Button label={t('Faire le test du mois', 'Take the monthly test')} size="sm" variant="secondary" onPress={() => router.push('/test')} />
+      </ChartCard>
+
+      {(data?.measures ?? []).some((m) => m.kind === 'bodyweight') ? (
+        <ChartCard title={t('Poids de corps', 'Body weight')} subtitle={t('Avec le tour de taille quand il est noté', 'With the waist when noted')}>
+          {(['bodyweight', 'waist'] as MeasureKind[]).map((k) => {
+            const pts = (data?.measures ?? []).filter((m) => m.kind === k);
+            return pts.length > 0 ? (
+              <LineChart
+                key={k}
+                labels={pts.map((p) => short(p.measured_on))}
+                titles={pts.map((p) => formatDay(p.measured_on))}
+                series={[{ key: k, name: measureInfo(k).label, color: k === 'bodyweight' ? colors.accent : colors.success, values: pts.map((p) => p.value) }]}
+                describe={(v) => `${v} ${measureInfo(k).unit}`}
+              />
+            ) : null;
+          })}
         </ChartCard>
       ) : null}
 

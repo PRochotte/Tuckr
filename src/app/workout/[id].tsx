@@ -1,50 +1,109 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import * as Speech from 'expo-speech';
-import { Check, Info, Pause, Play, SkipForward } from 'lucide-react-native';
+import { Check, Info, Pause, Play, Plus, Repeat, SkipForward, Timer, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Vibration, View } from 'react-native';
 
 import { useDb, useLoad, useProfile } from '@/data/hooks';
-import { abandonWorkout, finishWorkout, getWorkout, logSet, type PlanItem } from '@/data/workouts';
+import { lastValue } from '@/data/measures';
+import {
+  abandonWorkout,
+  addSetInWorkout,
+  finishWorkout,
+  getWorkout,
+  hasEdits,
+  isMainPhase,
+  keepEditsInRoutine,
+  logSet,
+  pyramidLadder,
+  skipInWorkout,
+  startClock,
+  type PlanItem,
+} from '@/data/workouts';
+import type { RoutineFormat } from '@/data/types';
 import { phaseLabel, SUPERSET_LABELS } from '@/data/routines';
 import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
-import { speechLang, t } from '@/i18n';
+import { t } from '@/i18n';
+import { speak } from '@/voice';
 import { cancelNotification, scheduleRestEnd } from '@/notify';
 
-type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null };
+// target: reps or seconds asked for this set (a pyramid changes it set by set); minute: EMOM minute; round: AMRAP round
+type Slot = { item: PlanItem; itemIndex: number; setNo: number; restAfter: number; superset: string | null; target: number; minute?: number; round?: number };
+type Indexed = { item: PlanItem; i: number };
 
-// Order of sets: plain exercises do all their sets in a row; consecutive exercises sharing a superset
+// Classic sets: plain exercises do all their sets in a row; consecutive exercises sharing a superset
 // group alternate set by set, with the inner rest inside a round and the normal rest after the round.
-function buildSlots(plan: PlanItem[]): Slot[] {
+function setSlots(list: Indexed[]): Slot[] {
   const out: Slot[] = [];
-  let i = 0;
-  while (i < plan.length) {
-    const g = plan[i].superset_group;
-    let j = i + 1;
-    if (g != null) while (j < plan.length && plan[j].superset_group === g && plan[j].phase === plan[i].phase) j++;
-    const run = plan.slice(i, j);
+  let a = 0;
+  while (a < list.length) {
+    const g = list[a].item.superset_group;
+    let b = a + 1;
+    if (g != null) while (b < list.length && list[b].item.superset_group === g && list[b].item.phase === list[a].item.phase) b++;
+    const run = list.slice(a, b);
     if (run.length === 1) {
-      const item = run[0];
-      for (let s = 1; s <= item.sets_max; s++) out.push({ item, itemIndex: i, setNo: s, restAfter: item.rest_seconds, superset: null });
+      const { item, i } = run[0];
+      for (let s = 1; s <= item.sets_max; s++) out.push({ item, itemIndex: i, setNo: s, restAfter: item.rest_seconds, superset: null, target: item.next_target });
     } else {
-      const rounds = Math.max(...run.map((r) => r.sets_max));
+      const rounds = Math.max(...run.map((r) => r.item.sets_max));
       const label = SUPERSET_LABELS[g!] ?? String(g);
       for (let s = 1; s <= rounds; s++) {
-        const inRound = run.map((item, k) => ({ item, k })).filter(({ item }) => item.sets_max >= s);
-        inRound.forEach(({ item, k }, idx) => {
+        const inRound = run.filter(({ item }) => item.sets_max >= s);
+        inRound.forEach(({ item, i }, idx) => {
           const last = idx === inRound.length - 1;
-          out.push({ item, itemIndex: i + k, setNo: s, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: label });
+          out.push({ item, itemIndex: i, setNo: s, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: label, target: item.next_target });
         });
       }
     }
-    i = j;
+    a = b;
   }
   return out;
 }
+
+// Warm-up and cool-down always run as sets; the format shapes the technique and main work.
+function buildSlots(plan: PlanItem[], format: RoutineFormat): Slot[] {
+  const all = plan.map((item, i) => ({ item, i }));
+  const main = all.filter((x) => isMainPhase(x.item.phase));
+  if (format === 'sets' || !main.length) return setSlots(all);
+  const mid: Slot[] = [];
+  if (format === 'emom') {
+    // one exercise per minute, in turn; the minute number fixes when the next one starts
+    const count = new Map<number, number>();
+    const total = main.reduce((n, x) => n + x.item.sets_max, 0);
+    for (let m = 1, k = 0; k < total && m <= total * 2; m++) {
+      const { item, i } = main[(m - 1) % main.length];
+      const n = (count.get(i) ?? 0) + 1;
+      if (n > item.sets_max) continue;
+      count.set(i, n);
+      k++;
+      mid.push({ item, itemIndex: i, setNo: n, restAfter: 0, superset: null, target: item.next_target, minute: m });
+    }
+  } else if (format === 'amrap') {
+    for (let r = 1; r <= 50; r++)
+      for (const { item, i } of main) if (r <= item.sets_max) mid.push({ item, itemIndex: i, setNo: r, restAfter: 0, superset: null, target: item.next_target, round: r });
+  } else {
+    // pyramid: every exercise climbs its ladder step by step, in turn, with the rest after each step
+    const ladders = main.map((x) => pyramidLadder(x.item));
+    const steps = Math.max(...ladders.map((l) => l.length));
+    for (let s = 0; s < steps; s++) {
+      const inStep = main.map((x, k) => ({ ...x, ladder: ladders[k] })).filter((x) => s < x.ladder.length);
+      inStep.forEach(({ item, i, ladder }, idx) => {
+        const last = idx === inStep.length - 1;
+        mid.push({ item, itemIndex: i, setNo: s + 1, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: null, target: ladder[s] });
+      });
+    }
+  }
+  return [...setSlots(all.filter((x) => x.item.phase === 'warmup')), ...mid, ...setSlots(all.filter((x) => x.item.phase === 'cooldown'))];
+}
+
+export const formatLabel = (f: RoutineFormat, minutes: number) =>
+  f === 'emom' ? `EMOM ${minutes} min` : f === 'amrap' ? `AMRAP ${minutes} min` : f === 'pyramid' ? t('Pyramide', 'Pyramid') : null;
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function loadLabel(it: PlanItem) {
   if (it.resistance === 'weight' && it.load_kg) return `+${it.load_kg} kg`;
@@ -61,6 +120,17 @@ function confirm(title: string, body: string, ok: string): Promise<boolean> {
     Alert.alert(title, body, [
       { text: t('Annuler', 'Cancel'), style: 'cancel', onPress: () => resolve(false) },
       { text: ok, style: 'destructive', onPress: () => resolve(true) },
+    ]),
+  );
+}
+
+// Two plain choices (no cancel): resolves true for `yes`.
+function choose(title: string, body: string, yes: string, no: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}\n\nOK = ${yes}`));
+  return new Promise((resolve) =>
+    Alert.alert(title, body, [
+      { text: no, onPress: () => resolve(false) },
+      { text: yes, onPress: () => resolve(true) },
     ]),
   );
 }
@@ -89,6 +159,7 @@ export default function Workout() {
   const { colors } = useTheme();
   const { profile } = useProfile();
   const { data, reload } = useLoad((d) => getWorkout(d, id), [id]);
+  const { data: bodyweight } = useLoad((d) => lastValue(d, 'bodyweight'));
   // value and hold timer belong to one set: keyed so they reset when the set changes
   const [edit, setEdit] = useState<{ key: string; value: number } | null>(null);
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null);
@@ -98,15 +169,28 @@ export default function Workout() {
   const [holdState, setHoldState] = useState<{ key: string; start: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const audio = (profile?.audio_autoplay ?? 1) === 1;
-  const say = useCallback((msg: string) => audio && Speech.speak(msg, { language: speechLang() }), [audio]);
+  const say = useCallback((msg: string) => audio && speak(msg), [audio]);
 
-  const slots: Slot[] = useMemo(() => buildSlots(data?.plan ?? []), [data?.plan]);
+  const format = data?.format ?? 'sets';
+  const minutes = data?.minutes ?? 10;
+  const clock = data?.edits.clock ?? null;
+  const timed = format === 'emom' || format === 'amrap';
+  const clockEnd = clock ? clock + minutes * 60000 : null;
+  const timeUp = format === 'amrap' && clockEnd != null && now >= clockEnd;
   const logged = useMemo(() => new Set((data?.sets ?? []).map((s) => `${s.exercise_id}#${s.set_no}`)), [data?.sets]);
-  const current = slots.find((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`));
-  const doneCount = slots.length - slots.filter((s) => !logged.has(`${s.item.exercise_id}#${s.setNo}`)).length;
+  const keyOf = (s: Slot) => `${s.item.exercise_id}#${s.setNo}`;
+  const allSlots: Slot[] = useMemo(() => buildSlots(data?.plan ?? [], data?.format ?? 'sets'), [data?.plan, data?.format]);
+  // AMRAP: once the time is up, the rounds not started are dropped
+  const slots = timeUp ? allSlots.filter((s) => !isMainPhase(s.item.phase) || logged.has(keyOf(s))) : allSlots;
+  const current = slots.find((s) => !logged.has(keyOf(s)));
+  const doneCount = slots.filter((s) => logged.has(keyOf(s))).length;
+  // a timed format waits for the clock before its first set
+  const needsClock = timed && !clock && !!current && isMainPhase(current.item.phase);
+  const clockRunning = timed && !!clockEnd && now < clockEnd + 60000 && !!current && isMainPhase(current.item.phase);
+  const rounds = format === 'amrap' ? Math.max(0, ...(data?.sets ?? []).map((s) => s.set_no)) : 0;
 
-  const currentKey = current ? `${current.item.exercise_id}#${current.setNo}` : 'done';
-  const value = edit?.key === currentKey ? edit.value : (current?.item.next_target ?? 0);
+  const currentKey = current ? keyOf(current) : 'done';
+  const value = edit?.key === currentKey ? edit.value : (current?.target ?? 0);
   const setValue = (v: number) => setEdit({ key: currentKey, value: v });
   const hold = holdState?.key === currentKey ? holdState : null;
   const [rpeState, setRpeState] = useState<{ key: string; rpe: number } | null>(null);
@@ -129,21 +213,44 @@ export default function Workout() {
       say(
         intro +
         t(
-          `${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.item.next_target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`,
-          `${current.item.exercise_name}. Set ${current.setNo}. Target ${current.item.next_target} ${current.item.unit === 'seconds' ? 'seconds' : 'reps'}.`,
+          `${current.item.exercise_name}. Série ${current.setNo}. Objectif ${current.target} ${current.item.unit === 'seconds' ? 'secondes' : 'répétitions'}.`,
+          `${current.item.exercise_name}. Set ${current.setNo}. Target ${current.target} ${current.item.unit === 'seconds' ? 'seconds' : 'reps'}.`,
         ),
       );
     }
   }, [currentKey, current, rest, say]);
 
-  // one ticking clock for rest and timed holds; the rest ends from the tick itself
+  // one ticking clock for rest, timed holds and the EMOM / AMRAP clock; the rest ends from the tick itself
   const nextName = current?.item.exercise_name;
+  const holdTarget = current?.target ?? 0;
   useEffect(() => {
-    if (!rest && !hold) return;
+    if (!rest && !hold && !clockRunning) return;
     let countdownSaid = false;
+    let goSaid = false;
+    let targetSaid = false;
+    let endSaid = false;
     const timer = setInterval(() => {
       const n = Date.now();
       setNow(n);
+      if (hold) {
+        // 3-second countdown before a hold, then a cue when the target is reached
+        const s = Math.floor((n - hold.start) / 1000);
+        if (s >= 0 && !goSaid) {
+          goSaid = true;
+          if (Platform.OS !== 'web') Vibration.vibrate(200);
+          say('Go');
+        }
+        if (s >= holdTarget && holdTarget > 0 && !targetSaid) {
+          targetSaid = true;
+          if (Platform.OS !== 'web') Vibration.vibrate([0, 200, 100, 200]);
+          say(t('Objectif atteint', 'Target reached'));
+        }
+      }
+      if (format === 'amrap' && clockEnd && n >= clockEnd && !endSaid) {
+        endSaid = true;
+        if (Platform.OS !== 'web') Vibration.vibrate([0, 600, 200, 600]);
+        say(t('Temps écoulé', 'Time is up'));
+      }
       if (!rest) return;
       const left = Math.ceil((rest.until - n) / 1000);
       if (left <= 3 && left > 0 && !countdownSaid) {
@@ -158,7 +265,7 @@ export default function Workout() {
       }
     }, 250);
     return () => clearInterval(timer);
-  }, [rest, hold, nextName, say]);
+  }, [rest, hold, clockRunning, clockEnd, format, holdTarget, nextName, say]);
 
   const restLeft = rest ? Math.max(0, Math.ceil((rest.until - now) / 1000)) : 0;
 
@@ -175,20 +282,37 @@ export default function Workout() {
   }, []);
   useEffect(() => () => void cancelNotification(restNote.current), []);
 
+  // negative while the 3-second countdown runs
   const holdSecs = hold ? Math.floor((now - hold.start) / 1000) : 0;
+
+  function startHold() {
+    setHold({ start: Date.now() + 3000 });
+    say(t('Trois, deux, un', 'Three, two, one'));
+  }
 
   async function validateSet() {
     if (!current) return;
+    if (hold && holdSecs < 0) return setHold(null); // stopped during the countdown: nothing to log
     const v = hold ? holdSecs : value;
     setHold(null);
-    await logSet(db, id, current.item, current.setNo, v, rpe, loaded ? kg : undefined);
+    await logSet(db, id, current.item, current.setNo, v, rpe, loaded ? kg : undefined, current.target);
     const nextSlot = slots[slots.indexOf(current) + 1];
-    const restSecs = current.restAfter;
     await reload();
-    if (nextSlot && restSecs > 0) {
+    if (!nextSlot) return;
+    // EMOM: rest until the next minute starts
+    const restSecs = current.minute && clock ? Math.ceil((clock + current.minute * 60000 - Date.now()) / 1000) : current.restAfter;
+    if (restSecs > 0) {
       startRest(Date.now() + restSecs * 1000, restSecs, nextSlot.item.exercise_name);
       say(t(`Repos, ${restSecs} secondes.`, `Rest, ${restSecs} seconds.`));
     }
+  }
+
+  async function skipExercise() {
+    if (!current) return;
+    if (!(await confirm(t('Sauter cet exercice ?', 'Skip this exercise?'), t(`Les séries restantes de ${current.item.exercise_name} sont retirées pour aujourd’hui.`, `The remaining sets of ${current.item.exercise_name} are removed for today.`), t('Sauter', 'Skip')))) return;
+    stopRest();
+    await skipInWorkout(db, id, current.item.id);
+    reload();
   }
 
   async function finish() {
@@ -202,6 +326,16 @@ export default function Workout() {
       ))
     )
       return;
+    // changes made during the session: for today only, or kept in the routine
+    if (data?.session.routine_id && hasEdits(data.edits)) {
+      const keep = await choose(
+        t('Garder ces changements ?', 'Keep these changes?'),
+        t('Tu as remplacé, ajouté ou allongé des exercices. Les garder dans la routine pour les prochaines séances ?', 'You replaced, added or extended exercises. Keep them in the routine for the next sessions?'),
+        t('Garder', 'Keep'),
+        t('Juste aujourd’hui', 'Just today'),
+      );
+      if (keep) await keepEditsInRoutine(db, id);
+    }
     setBusy(true);
     try {
       stopRest();
@@ -236,7 +370,31 @@ export default function Workout() {
   return (
     <Screen edges={['bottom']}>
       <Stack.Screen options={{ title: data.session.routine_name, headerRight: () => <Button label={t('Abandonner', 'Abandon')} variant="ghost" size="sm" onPress={abandon} /> }} />
-      <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={t(`${doneCount} séries sur ${slots.length}`, `${doneCount} of ${slots.length} sets`)} />
+      {format === 'amrap' ? null : (
+        <ProgressBar value={slots.length ? doneCount / slots.length : 0} label={t(`${doneCount} séries sur ${slots.length}`, `${doneCount} of ${slots.length} sets`)} />
+      )}
+      {formatLabel(format, minutes) ? (
+        <Card tone="accent">
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Row>
+              <Timer color={colors.accent} size={20} />
+              <Text weight="700">{formatLabel(format, minutes)}</Text>
+            </Row>
+            {clockEnd && timed ? (
+              <Text variant="xl" live>
+                {mmss(Math.max(0, Math.ceil((clockEnd - now) / 1000)))}
+              </Text>
+            ) : null}
+          </Row>
+          <Text variant="sm" color="textMuted">
+            {format === 'emom'
+              ? t('Une série au début de chaque minute : le reste de la minute sert de repos.', 'One set at the top of every minute: the rest of the minute is your rest.')
+              : format === 'amrap'
+                ? t(`Enchaîne les exercices sans repos, le plus de tours possible. Tours faits : ${rounds}.`, `Chain the exercises with no rest, as many rounds as possible. Rounds done: ${rounds}.`)
+                : t('1, 2, 3… jusqu’à l’objectif puis on redescend, les exercices chacun leur tour.', '1, 2, 3… up to the target then back down, the exercises in turn.')}
+          </Text>
+        </Card>
+      ) : null}
       {data.deload ? (
         <Card tone="accent">
           <Text weight="700">{t(`Semaine de décharge (semaine ${data.week})`, `Deload week (week ${data.week})`)}</Text>
@@ -249,7 +407,26 @@ export default function Workout() {
         {doneCount}/{slots.length} {t('séries', 'sets')}
       </Text>
 
-      {rest ? (
+      {needsClock && !rest ? (
+        <Card style={{ alignItems: 'center', gap: space[3], paddingVertical: space[5] }}>
+          <Text variant="xl">{formatLabel(format, minutes)}</Text>
+          <Text color="textMuted" style={{ textAlign: 'center' }}>
+            {t('Prépare-toi, le chrono part dès que tu appuies.', 'Get ready, the clock starts as soon as you press.')}
+          </Text>
+          <Button
+            label={t('Démarrer le chrono', 'Start the clock')}
+            size="lg"
+            icon={<Play color={colors.onAccent} size={20} />}
+            onPress={async () => {
+              await startClock(db, id);
+              setNow(Date.now());
+              say(t('C’est parti', 'Go'));
+              reload();
+            }}
+            style={{ alignSelf: 'stretch' }}
+          />
+        </Card>
+      ) : rest ? (
         <Card style={{ alignItems: 'center', paddingVertical: space[6] }}>
           <Text variant="sm" color="textMuted">
             {t('Repos', 'Rest')}
@@ -270,14 +447,40 @@ export default function Workout() {
             <View style={{ flex: 1 }}>
               <Text variant="sm" color="textMuted">
                 {phaseLabel(current.item.phase ?? 'strength')} · {current.superset ? `Superset ${current.superset} · ` : ''}
-                {t('Exercice', 'Exercise')} {current.itemIndex + 1}/{data.plan.length} · {t('Série', 'Set')} {current.setNo}/{current.item.sets_max}
+                {t('Exercice', 'Exercise')} {current.itemIndex + 1}/{data.plan.length} ·{' '}
+                {current.minute
+                  ? `${t('Minute', 'Minute')} ${current.minute}`
+                  : current.round
+                    ? `${t('Tour', 'Round')} ${current.round}`
+                    : `${t('Série', 'Set')} ${current.setNo}/${slots.filter((s) => s.itemIndex === current.itemIndex).length}`}
               </Text>
               <Text variant="xl">{current.item.exercise_name}</Text>
             </View>
             <IconButton label={t('Voir l’exercice', 'See the exercise')} icon={<Info color={colors.accent} size={22} />} onPress={() => router.push(`/exercise/${current.item.exercise_id}`)} />
           </Row>
+          <Row wrap gap={1}>
+            <Button size="sm" variant="secondary"
+              label={t('Remplacer', 'Replace')}
+              icon={<Repeat color={colors.text} size={14} />}
+              onPress={() => router.push(`/routine/pick?session=${id}&replace=${current.item.id}&exercise=${current.item.exercise_id}&phase=${current.item.phase}`)}
+            />
+            {format === 'sets' || !isMainPhase(current.item.phase) ? (
+              <Button size="sm" variant="secondary"
+                label={t('+1 série', '+1 set')}
+                icon={<Plus color={colors.text} size={14} />}
+                onPress={async () => {
+                  await addSetInWorkout(db, id, current.item.id);
+                  reload();
+                }}
+              />
+            ) : null}
+            <Button size="sm" variant="secondary" label={t('Sauter l’exercice', 'Skip exercise')} icon={<X color={colors.text} size={14} />} onPress={skipExercise} />
+          </Row>
           <Text color="textMuted">
-            {t('Objectif', 'Target')} : {current.item.next_target} {unitLabel(current.item.unit)} · {t('fourchette', 'range')} {current.item.target_min}–{current.item.target_max}
+            {t('Objectif', 'Target')} : {current.target} {unitLabel(current.item.unit)} ·{' '}
+            {data?.format === 'pyramid' && isMainPhase(current.item.phase) && current.item.unit === 'reps'
+              ? t(`sommet de la pyramide ${current.item.next_target}`, `pyramid top ${current.item.next_target}`)
+              : `${t('fourchette', 'range')} ${current.item.target_min}–${current.item.target_max}`}
             {current.item.eccentric ? t(' · descente lente', ' · slow lowering') : ''}
             {!loaded && loadLabel(current.item) ? ` · ${loadLabel(current.item)}` : ''}
             {current.item.rpe_target ? t(` · vise RPE ${current.item.rpe_target}`, ` · aim for RPE ${current.item.rpe_target}`) : ''}
@@ -297,6 +500,14 @@ export default function Workout() {
               step={2.5}
               max={300}
               unit="kg"
+              hint={
+                bodyweight
+                  ? t(
+                      `Total soulevé : ${Math.round((bodyweight + (current.item.resistance === 'weight' ? kg : -kg)) * 10) / 10} kg avec ton poids (${bodyweight} kg)`,
+                      `Total lifted: ${Math.round((bodyweight + (current.item.resistance === 'weight' ? kg : -kg)) * 10) / 10} kg with your weight (${bodyweight} kg)`,
+                    )
+                  : undefined
+              }
             />
           ) : null}
           {current.item.notes ? (
@@ -309,19 +520,19 @@ export default function Workout() {
             <View style={{ alignItems: 'center', gap: space[3] }}>
               {hold ? (
                 <>
-                  <Text variant="timer" color={holdSecs >= current.item.next_target ? 'success' : 'text'}>
-                    {holdSecs}
+                  <Text variant="timer" color={holdSecs < 0 ? 'warning' : holdSecs >= current.target ? 'success' : 'text'} live>
+                    {holdSecs < 0 ? -holdSecs : holdSecs}
                   </Text>
                   <Text variant="sm" color="textMuted">
-                    {t('secondes tenues', 'seconds held')}
+                    {holdSecs < 0 ? t('Prépare-toi…', 'Get ready…') : t(`secondes tenues · objectif ${current.target}`, `seconds held · target ${current.target}`)}
                   </Text>
-                  <Button label="Stop" size="lg" onPress={validateSet} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
+                  <Button label={holdSecs < 0 ? t('Annuler', 'Cancel') : 'Stop'} size="lg" onPress={validateSet} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
                 </>
               ) : (
                 <>
                   <Stepper label={t('Durée', 'Duration')} value={value} onChange={setValue} step={5} unit={t('secondes', 'seconds')} />
                   <Row>
-                    <Button label={t('Chrono', 'Timer')} variant="secondary" onPress={() => setHold({ start: Date.now() })} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
+                    <Button label={t('Chrono', 'Timer')} variant="secondary" onPress={startHold} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
                     <Button label={t('Valider', 'Log')} onPress={validateSet} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
                   </Row>
                 </>
@@ -354,10 +565,18 @@ export default function Workout() {
       )}
 
       <Button label={t('Terminer la séance', 'Finish the workout')} variant={current ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
+      <Button
+        label={t('Ajouter un exercice', 'Add an exercise')}
+        variant="ghost"
+        icon={<Plus color={colors.accent} size={18} />}
+        onPress={() => router.push(`/routine/pick?session=${id}&phase=${current?.item.phase ?? 'strength'}`)}
+      />
 
       <View style={{ gap: space[2] }}>
         {data.plan.map((it, i) => {
           const n = data.sets.filter((s) => s.exercise_id === it.exercise_id).length;
+          const planned = slots.filter((s) => s.itemIndex === i).length;
+          const amrapMain = format === 'amrap' && isMainPhase(it.phase);
           const active = current?.itemIndex === i;
           const heading = i === 0 || data.plan[i - 1].phase !== it.phase;
           return (
@@ -379,8 +598,8 @@ export default function Workout() {
               <Text weight={active ? '700' : '400'} style={{ flex: 1 }} numberOfLines={1}>
                 {it.exercise_name}
               </Text>
-              <Text variant="sm" color={n >= it.sets_max ? 'success' : 'textMuted'}>
-                {n}/{it.sets_max} × {it.next_target} {unitLabel(it.unit)}
+              <Text variant="sm" color={!amrapMain && n >= planned ? 'success' : 'textMuted'}>
+                {amrapMain ? n : `${n}/${planned}`} × {format === 'pyramid' && isMainPhase(it.phase) && it.unit === 'reps' ? `1→${it.next_target}→1` : it.next_target} {unitLabel(it.unit)}
                 {loadLabel(it) ? ` · ${loadLabel(it)}` : ''}
               </Text>
             </View>

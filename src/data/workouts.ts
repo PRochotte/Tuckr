@@ -1,8 +1,9 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
-import { getRoutineWithItems } from './programs';
-import type { RoutineItem } from './types';
+import { defaultItem, getRoutineWithItems } from './programs';
+import { addItem } from './routines';
+import type { Exercise, Phase, RoutineFormat, RoutineItem } from './types';
 import { daysBetween, localDate, nowIso, uuid } from './util';
 import { t as tr } from '@/i18n';
 
@@ -26,13 +27,140 @@ export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string
   return id;
 }
 
+// ---------- changes made during a session ----------
+// Kept on the session (not the routine) so a one-off change does not rewrite the plan; the player
+// offers to copy them into the routine when the session ends.
+export type PlanEdits = {
+  added: { id: string; exercise_id: string; phase: Phase }[];
+  replaced: Record<string, string>; // plan item id -> exercise used instead
+  skipped: string[]; // plan item ids: no more sets today
+  extra: Record<string, number>; // plan item id -> sets added
+  clock?: number; // EMOM / AMRAP start, ms since epoch
+};
+const NO_EDITS: PlanEdits = { added: [], replaced: {}, skipped: [], extra: {} };
+// ids of exercises added during a session: they have no routine item behind them
+const ADDED = 'w:';
+
+async function readEdits(db: SQLiteDatabase, sessionId: string): Promise<PlanEdits> {
+  const r = await db.getFirstAsync<{ plan_edits: string | null }>('select plan_edits from workout_sessions where id = ?', sessionId);
+  return { ...NO_EDITS, ...(r?.plan_edits ? JSON.parse(r.plan_edits) : {}) };
+}
+
+async function changeEdits(db: SQLiteDatabase, sessionId: string, fn: (e: PlanEdits) => void) {
+  const e = await readEdits(db, sessionId);
+  fn(e);
+  await db.runAsync('update workout_sessions set plan_edits = ? where id = ?', JSON.stringify(e), sessionId);
+}
+
+export const hasEdits = (e: PlanEdits) => e.added.length > 0 || Object.keys(e.replaced).length > 0 || Object.keys(e.extra).length > 0;
+
+async function planHas(db: SQLiteDatabase, sessionId: string, exerciseId: string) {
+  const w = await getWorkout(db, sessionId);
+  return !!w?.plan.some((p) => p.exercise_id === exerciseId);
+}
+
+const alreadyIn = () => tr('Cet exercice est déjà dans la séance : ajoute-lui plutôt une série.', 'This exercise is already in the workout: add a set to it instead.');
+
+export async function addToWorkout(db: SQLiteDatabase, sessionId: string, exerciseId: string, phase: Phase) {
+  if (await planHas(db, sessionId, exerciseId)) throw new Error(alreadyIn());
+  await changeEdits(db, sessionId, (e) => {
+    e.added.push({ id: ADDED + uuid(), exercise_id: exerciseId, phase });
+  });
+}
+
+export async function replaceInWorkout(db: SQLiteDatabase, sessionId: string, itemId: string, exerciseId: string) {
+  if (await planHas(db, sessionId, exerciseId)) throw new Error(alreadyIn());
+  await changeEdits(db, sessionId, (e) => {
+    const added = e.added.find((a) => a.id === itemId);
+    if (added) added.exercise_id = exerciseId;
+    else e.replaced[itemId] = exerciseId;
+  });
+}
+
+export const skipInWorkout = (db: SQLiteDatabase, sessionId: string, itemId: string) =>
+  changeEdits(db, sessionId, (e) => {
+    if (!e.skipped.includes(itemId)) e.skipped.push(itemId);
+  });
+
+export const addSetInWorkout = (db: SQLiteDatabase, sessionId: string, itemId: string) =>
+  changeEdits(db, sessionId, (e) => {
+    e.extra[itemId] = Math.min(10, (e.extra[itemId] ?? 0) + 1);
+  });
+
+export const startClock = (db: SQLiteDatabase, sessionId: string) =>
+  changeEdits(db, sessionId, (e) => {
+    e.clock = Date.now();
+  });
+
+// Copies the session's changes into its routine: swaps, added exercises and extra sets. Skips are a one-off.
+export async function keepEditsInRoutine(db: SQLiteDatabase, sessionId: string) {
+  const w = await db.getFirstAsync<{ routine_id: string | null }>('select routine_id from workout_sessions where id = ?', sessionId);
+  if (!w?.routine_id) return;
+  const e = await readEdits(db, sessionId);
+  for (const [itemId, exerciseId] of Object.entries(e.replaced)) {
+    const dup = await db.getFirstAsync('select 1 from routine_items where routine_id = ? and exercise_id = ?', w.routine_id, exerciseId);
+    const ex = await db.getFirstAsync<Exercise>('select * from exercises where id = ?', exerciseId);
+    const it = await db.getFirstAsync<RoutineItem>('select * from routine_items where id = ?', itemId);
+    if (dup || !ex || !it) continue;
+    // another unit means other numbers: take the default range for the new exercise
+    const d = it.unit === ex.default_unit ? it : defaultItem(ex, undefined, true, it.phase);
+    await db.runAsync(
+      'update routine_items set exercise_id = ?, unit = ?, target_min = ?, target_max = ? where id = ?',
+      exerciseId, ex.default_unit, d.target_min, d.target_max, itemId,
+    );
+  }
+  for (const [itemId, n] of Object.entries(e.extra)) {
+    if (!itemId.startsWith(ADDED)) await db.runAsync('update routine_items set sets_max = min(20, sets_max + ?) where id = ?', n, itemId);
+  }
+  for (const a of e.added) {
+    try {
+      const id = await addItem(db, w.routine_id, a.exercise_id, a.phase);
+      if (e.extra[a.id]) await db.runAsync('update routine_items set sets_max = min(20, sets_max + ?) where id = ?', e.extra[a.id], id);
+    } catch {
+      // already in the routine
+    }
+  }
+  await db.runAsync('update workout_sessions set plan_edits = null where id = ?', sessionId);
+}
+
+// 1, 2, 3 … top … 3, 2, 1. Timed exercises keep their sets: a pyramid of seconds makes little sense.
+export function pyramidLadder(item: Pick<PlanItem, 'unit' | 'next_target' | 'sets_max'>): number[] {
+  if (item.unit === 'seconds') return Array<number>(item.sets_max).fill(item.next_target);
+  const top = Math.max(1, item.next_target);
+  return [...Array(top).keys()].map((k) => k + 1).concat([...Array(top - 1).keys()].map((k) => top - 1 - k));
+}
+
+export const isMainPhase = (p: Phase) => p === 'skill' || p === 'strength';
+
 export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
-  const session = await db.getFirstAsync<{ id: string; routine_id: string | null; routine_name: string; status: string; started_at: string; ended_at: string | null; xp_earned: number }>(
+  const session = await db.getFirstAsync<{ id: string; routine_id: string | null; routine_name: string; status: string; started_at: string; ended_at: string | null; xp_earned: number; notes: string | null; pain: string | null }>(
     'select * from workout_sessions where id = ?',
     sessionId,
   );
   if (!session) return null;
-  const { items } = session.routine_id ? await getRoutineWithItems(db, session.routine_id) : { items: [] };
+  const { routine, items: routineItems } = session.routine_id ? await getRoutineWithItems(db, session.routine_id) : { routine: null, items: [] };
+  const format: RoutineFormat = routine?.format ?? 'sets';
+  const minutes = routine?.format_minutes ?? 10;
+  const edits = await readEdits(db, sessionId);
+  const exIds = [...Object.values(edits.replaced), ...edits.added.map((a) => a.exercise_id)];
+  const exRows = exIds.length
+    ? await db.getAllAsync<Exercise>(`select * from exercises where id in (${exIds.map(() => '?').join(',')})`, ...exIds)
+    : [];
+  const exById = new Map(exRows.map((e) => [e.id, e]));
+  const order: Phase[] = ['warmup', 'skill', 'strength', 'cooldown'];
+  const items = [
+    ...routineItems.map((i) => {
+      const ex = exById.get(edits.replaced[i.id]);
+      if (!ex) return i;
+      const d = ex.default_unit === i.unit ? i : defaultItem(ex, undefined, true, i.phase);
+      return { ...i, exercise_id: ex.id, exercise_name: ex.name, unit: ex.default_unit, target_min: d.target_min, target_max: d.target_max };
+    }),
+    ...edits.added.flatMap((a) => {
+      const ex = exById.get(a.exercise_id);
+      if (!ex) return [];
+      return [{ ...defaultItem(ex, undefined, true, a.phase), id: a.id, routine_id: session.routine_id ?? '', position: 999, exercise_name: ex.name, category: ex.category }];
+    }),
+  ].sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
   const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null }>(
     'select exercise_id, next_target, next_load from exercise_progress',
   );
@@ -46,37 +174,48 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   );
   const week = ctx?.start_date ? Math.floor(daysBetween(ctx.start_date, ctx.scheduled_on) / 7) + 1 : 0;
   const deload = !!ctx?.deload_every_weeks && week > 0 && week % ctx.deload_every_weeks === 0;
-  const plan: PlanItem[] = items.map((i) => {
-    const sets = deload ? Math.max(1, Math.ceil(i.sets_max / 2)) : i.sets_max;
-    // weighted or assisted items start from the load the progression reached last time
-    const loaded = i.resistance === 'weight' || i.resistance === 'counterweight';
-    const load = loaded ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
-    return {
-      ...i,
-      load_kg: load,
-      sets_max: sets,
-      sets_min: Math.min(i.sets_min, sets),
-      next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max),
-    };
-  });
-  const sets = await db.getAllAsync<LoggedSet>(
+  const logs = await db.getAllAsync<LoggedSet>(
     'select exercise_id, routine_item_id, set_no, value, unit, rpe, load_kg from set_logs where workout_session_id = ? order by logged_at',
     sessionId,
   );
-  return { session, plan, sets, deload, week };
+  const main = items.filter((i) => isMainPhase(i.phase));
+  const plan: PlanItem[] = items.flatMap((i) => {
+    let planned = (deload ? Math.max(1, Math.ceil(i.sets_max / 2)) : i.sets_max) + (edits.extra[i.id] ?? 0);
+    // EMOM: each exercise gets its share of the minutes; AMRAP: rounds until the time is up
+    if (format === 'emom' && isMainPhase(i.phase)) {
+      const k = main.indexOf(i);
+      planned = Math.floor(minutes / main.length) + (k < minutes % main.length ? 1 : 0);
+    }
+    if (format === 'amrap' && isMainPhase(i.phase)) planned = 50;
+    // skipped: keep only the sets already done, or drop the exercise
+    const done = logs.filter((s) => s.exercise_id === i.exercise_id).length;
+    const sets = edits.skipped.includes(i.id) ? done : planned;
+    if (sets === 0) return [];
+    // weighted or assisted items start from the load the progression reached last time
+    const loaded = i.resistance === 'weight' || i.resistance === 'counterweight';
+    const load = loaded ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
+    return [{
+      ...i,
+      load_kg: load,
+      sets_max: sets,
+      sets_min: format === 'emom' && isMainPhase(i.phase) ? sets : Math.min(i.sets_min, sets),
+      next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max),
+    }];
+  });
+  return { session, plan, sets: logs, deload, week, format, minutes, edits };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // `loadKg`: the load actually used for this set, when the user changed it in the player
-export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null, loadKg?: number | null) {
+export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null, loadKg?: number | null, target = item.next_target) {
   const kg = loadKg ?? item.load_kg;
   const load = item.resistance === 'weight' ? kg : item.resistance === 'counterweight' && kg != null ? -kg : null;
   await db.runAsync(
     `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, rpe, logged_at)
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, load_kg = excluded.load_kg, logged_at = excluded.logged_at`,
-    uuid(), sessionId, item.id, item.exercise_id, setNo, item.unit, item.next_target, value, load, item.eccentric, rpe, nowIso(),
+    uuid(), sessionId, item.id.startsWith(ADDED) ? null : item.id, item.exercise_id, setNo, item.unit, target, value, load, item.eccentric, rpe, nowIso(),
   );
 }
 
@@ -122,8 +261,16 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       let next = item.next_target;
       let success = p?.streak_success ?? 0;
       let fail = p?.streak_fail ?? 0;
-      const hit = values.length >= item.sets_min && values.every((v) => v >= item.next_target) && logged.every((s) => s.rpe == null || s.rpe <= 8);
-      const missed = values.some((v) => v < item.target_min);
+      // AMRAP rounds have no per-set target to beat (records only); a pyramid succeeds when the whole ladder is done
+      const easyEnough = logged.every((s) => s.rpe == null || s.rpe <= 8);
+      const hit =
+        data.format === 'amrap' && isMainPhase(item.phase)
+          ? false
+          : data.format === 'pyramid' && isMainPhase(item.phase)
+            ? values.length >= pyramidLadder(item).length && easyEnough
+            : values.length >= item.sets_min && values.every((v) => v >= item.next_target) && easyEnough;
+      // pyramid and AMRAP sets are meant to be under the range: they never count as a miss
+      const missed = (data.format === 'pyramid' || data.format === 'amrap') && isMainPhase(item.phase) ? false : values.some((v) => v < item.target_min);
       let mastered = false;
       let loadStepped = false;
       // weighted / assisted: the load actually used (heaviest added weight, lightest assistance)
@@ -286,6 +433,39 @@ export async function easeStalled(db: SQLiteDatabase, exerciseId: string) {
     floor, floor, 2 * step, nowIso(), exerciseId,
   );
   await db.runAsync("update coach_messages set status = 'read' where rule like ? and status = 'new'", `stall:${exerciseId}:%`);
+}
+
+export const PAIN_AREAS = ['shoulders', 'elbows', 'wrists', 'back', 'knees', 'other'] as const;
+export type PainArea = (typeof PAIN_AREAS)[number];
+export const painLabel = (a: PainArea) =>
+  ({
+    shoulders: tr('Épaules', 'Shoulders'),
+    elbows: tr('Coudes', 'Elbows'),
+    wrists: tr('Poignets', 'Wrists'),
+    back: tr('Dos', 'Back'),
+    knees: tr('Genoux', 'Knees'),
+    other: tr('Autre', 'Other'),
+  })[a];
+const PAIN_REPEAT = 3; // sore in this many of the last 5 sessions -> the coach speaks up
+
+export async function saveSessionNotes(db: SQLiteDatabase, sessionId: string, notes: string, pain: PainArea[]) {
+  await db.runAsync('update workout_sessions set notes = ?, pain = ? where id = ?', notes.trim() || null, pain.length ? pain.join(',') : null, sessionId);
+  const recent = await db.getAllAsync<{ pain: string | null }>(
+    "select pain from workout_sessions where status = 'finished' order by started_at desc limit 5",
+  );
+  for (const area of pain) {
+    const n = recent.filter((r) => r.pain?.split(',').includes(area)).length;
+    if (n < PAIN_REPEAT) continue;
+    await addMessage(db, {
+      kind: 'warning',
+      rule: `pain:${area}:${localDate()}`,
+      title: tr(`${painLabel(area)} : douleur qui revient`, `${painLabel(area)}: pain keeps coming back`),
+      body: tr(
+        `Noté ${n} fois sur tes 5 dernières séances. Allège les exercices qui sollicitent cette zone, soigne l’échauffement, et si ça persiste, consulte un professionnel de santé.`,
+        `Noted ${n} times in your last 5 sessions. Ease off the exercises that load this area, warm up carefully, and if it persists, see a health professional.`,
+      ),
+    });
+  }
 }
 
 export async function abandonWorkout(db: SQLiteDatabase, sessionId: string) {

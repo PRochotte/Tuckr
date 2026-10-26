@@ -93,6 +93,8 @@ export const EXERCISES_EN: Record<string, [string, string, string[]]> = {
   'impossible-dip': ['Impossible dip', 'Lower until the forearms rest on the bars, then push back to straight arms.', ['Elbows tucked', 'Full control']],
   'bulgarian-dip': ['Bulgarian ring dip', 'Ring dip with the rings spread wide at the bottom for maximum range.', ['Slow descent', 'Do not force the stretch']],
   // ---- pull
+  'table-row': ['Table row', 'Lying under a sturdy table, hands on the edge, pull the chest up to the table.', ['Check the table cannot tip', 'Tight body', 'Elbows back']],
+  'door-row': ['Door row', 'A towel round both handles of a closed door, feet near the door, lean back then pull.', ['Door locked', 'The closer the feet, the harder']],
   'ring-row': ['Ring row', 'Body inclined under the rings, pull the chest to the hands.', ['Tight body', 'Elbows close to the body']],
   'wide-pull-up': ['Wide pull-up', 'Pull-up with the hands clearly wider than the shoulders.', ['Chest to the bar', 'No swing']],
   'chest-to-bar': ['Chest-to-bar pull-up', 'Pull-up until the upper chest touches the bar.', ['Drive the elbows to the hips']],

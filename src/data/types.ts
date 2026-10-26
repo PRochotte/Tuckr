@@ -61,7 +61,13 @@ export type Routine = {
   description: string | null;
   source: 'builtin' | 'generated' | 'custom' | 'imported';
   est_minutes: number | null;
+  format: RoutineFormat;
+  format_minutes: number | null;
 };
+
+// sets: classic sets and rests. emom: one set at the top of every minute. amrap: as many rounds as
+// possible in the time. pyramid: 1, 2, 3… up to the target and back down, exercises in turn.
+export type RoutineFormat = 'sets' | 'emom' | 'amrap' | 'pyramid';
 
 export type Journey = {
   id: string;
