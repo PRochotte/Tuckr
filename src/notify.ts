@@ -1,5 +1,6 @@
 // Local notifications only: the end of a rest when the phone is locked, and a weekly reminder
 // on training days. Nothing leaves the phone. On the web every call is a no-op.
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type * as NotificationsModule from 'expo-notifications';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
@@ -10,12 +11,14 @@ import { addDays, localDate, weekday } from '@/data/util';
 import { t } from '@/i18n';
 
 // Loaded on demand: Expo Go on Android lacks some of its native modules and would crash at import.
+// Checked up front: a require failing inside a promise is reported as fatal by Metro before any catch.
+const unavailable = Platform.OS === 'web' || (Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient);
 let mod: typeof NotificationsModule | null | undefined;
 function notifications() {
   if (mod === undefined) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- must stay lazy, see above
-      mod = Platform.OS === 'web' ? null : (require('expo-notifications') as typeof NotificationsModule);
+      mod = unavailable ? null : (require('expo-notifications') as typeof NotificationsModule);
     } catch {
       mod = null;
     }
