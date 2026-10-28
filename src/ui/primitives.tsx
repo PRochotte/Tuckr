@@ -257,7 +257,7 @@ export function Chip({
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: !!selected }}
+      aria-checked={!!selected}
       accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => ({

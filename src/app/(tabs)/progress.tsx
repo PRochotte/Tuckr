@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { useLoad } from '@/data/hooks';
 import { listMeasures, measureInfo, TEST_KINDS, type MeasureKind } from '@/data/measures';
 import { formatPace, pace, runKindLabel, runsSince, weeklyRunKm } from '@/data/runs';
-import { dailySets, exerciseSeries, loggedExercises, periodTotals, periodWeeks, weeklyStats, weekStreak } from '@/data/stats';
+import { dailySets, exerciseSeries, loggedExercises, muscleSets, periodTotals, periodWeeks, weeklyStats, weekStreak } from '@/data/stats';
 import { formatDay, levelForXp, localDate } from '@/data/util';
 import { history, personalRecords } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
@@ -30,6 +30,7 @@ export default function Progress() {
   const [exercise, setExercise] = useState<string | null>(null);
   const [metric, setMetric] = useState<'reps' | 'load'>('reps');
   const [testKind, setTestKind] = useState<MeasureKind>('max_pullups');
+  const [muscleDays, setMuscleDays] = useState<7 | 28>(28);
   const today = localDate();
 
   // the period filter scopes every chart and tile below it
@@ -45,6 +46,7 @@ export default function Progress() {
       runWeeks: await weeklyRunKm(d, weeks),
       runs: await runsSince(d, weeks),
       streak: await weekStreak(d),
+      muscles: { 7: await muscleSets(d, 7), 28: await muscleSets(d, 28) },
       measures: await listMeasures(d, [...TEST_KINDS, 'bodyweight', 'waist']),
     }),
     [weeks],
@@ -203,6 +205,39 @@ export default function Progress() {
           />
         </ChartCard>
       ) : null}
+
+      <ChartCard
+        title={t('Muscles travaillés', 'Muscles worked')}
+        subtitle={t('Séries par semaine, hors échauffement. Repère : 10 à 20 pour progresser, moins de 4 c’est peu.', 'Sets per week, warm-up excluded. Guide: 10 to 20 to progress, under 4 is little.')}>
+        <Row gap={1}>
+          <Chip label={t('7 derniers jours', 'Last 7 days')} selected={muscleDays === 7} onPress={() => setMuscleDays(7)} />
+          <Chip label={t('4 dernières semaines', 'Last 4 weeks')} selected={muscleDays === 28} onPress={() => setMuscleDays(28)} />
+        </Row>
+        {(() => {
+          const list = data?.muscles[muscleDays] ?? [];
+          const low = list.filter((m) => m.perWeek < 4);
+          return (
+            <>
+              {low.length && low.length < list.length ? (
+                <Text variant="sm" color="warning">
+                  {t('Peu ou pas travaillés', 'Little or not worked')} : {low.map((m) => m.name).join(', ')}
+                </Text>
+              ) : null}
+              {list.map((m) => (
+                <View key={m.slug} style={{ gap: 2 }}>
+                  <Row style={{ justifyContent: 'space-between' }}>
+                    <Text variant="sm">{m.name}</Text>
+                    <Text variant="sm" color={m.perWeek < 4 ? 'warning' : 'textMuted'}>
+                      {m.perWeek} {t('séries/sem.', 'sets/wk')}
+                    </Text>
+                  </Row>
+                  <ProgressBar value={m.perWeek / 20} color={m.perWeek < 4 ? 'warning' : m.perWeek > 20 ? 'danger' : 'accent'} label={`${m.name} : ${m.perWeek} ${t('séries par semaine', 'sets per week')}`} />
+                </View>
+              ))}
+            </>
+          );
+        })()}
+      </ChartCard>
 
       <ChartCard title={t('Test du mois', 'Monthly test')} subtitle={t('Ton maximum à chaque test', 'Your max at each test')}>
         <Row wrap gap={1}>

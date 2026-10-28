@@ -15,6 +15,7 @@ import {
   hasEdits,
   isMainPhase,
   keepEditsInRoutine,
+  saveSessionAsRoutine,
   logSet,
   pyramidLadder,
   skipInWorkout,
@@ -27,6 +28,7 @@ import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
+import { formatDay, localDate } from '@/data/util';
 import { t } from '@/i18n';
 import { speak } from '@/voice';
 import { cancelNotification, scheduleRestEnd } from '@/notify';
@@ -335,6 +337,16 @@ export default function Workout() {
         t('Juste aujourd’hui', 'Just today'),
       );
       if (keep) await keepEditsInRoutine(db, id);
+    }
+    // a free session can be kept to do again; it is renamed in the routine editor
+    if (data && !data.session.routine_id && data.edits.added.length) {
+      const keep = await choose(
+        t('Garder cette séance comme routine ?', 'Keep this session as a routine?'),
+        t('Tu pourras la refaire, la renommer et la placer dans un programme.', 'You can do it again, rename it and add it to a program.'),
+        t('Garder', 'Keep'),
+        t('Non merci', 'No thanks'),
+      );
+      if (keep) await saveSessionAsRoutine(db, id, t(`Séance du ${formatDay(localDate())}`, `Session of ${formatDay(localDate())}`));
     }
     setBusy(true);
     try {

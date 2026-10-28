@@ -44,7 +44,7 @@ export default function SummaryScreen() {
           {data?.routine_name ?? ''}
         </Text>
         <Text color="textMuted">
-          {data?.sets ?? 0} {t('séries', 'sets')}
+          {data?.sets ?? 0} {(data?.sets ?? 0) > 1 ? t('séries', 'sets') : t('série', 'set')}
           {minutes ? ` · ${minutes} min` : ''} · +{data?.xp_earned ?? summary?.xp ?? 0} XP
         </Text>
       </Card>

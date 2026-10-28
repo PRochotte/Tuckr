@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
 import { Plus, Trash2 } from 'lucide-react-native';
+import { useState } from 'react';
 import { Alert, Platform, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
-import { deleteRun, formatDuration, formatPace, getRunSettings, listRuns, nextRun, pace, runExtras, runKindLabel, saveRunSettings, weeklyRunKm } from '@/data/runs';
+import { deleteRun, formatDuration, importStravaFile, formatPace, getRunSettings, listRuns, nextRun, pace, runExtras, runKindLabel, saveRunSettings, weeklyRunKm } from '@/data/runs';
 import { formatDay, localDate, weekdayLong } from '@/data/util';
 import { space, useTheme } from '@/theme/theme';
 import { StatTile } from '@/ui/charts';
@@ -24,6 +25,8 @@ function confirm(title: string, body: string, ok: string): Promise<boolean> {
 export default function Running() {
   const db = useDb();
   const { colors } = useTheme();
+  const [imported, setImported] = useState<{ ok: boolean; text: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const { data, reload } = useLoad(async (d) => ({
     next: await nextRun(d),
     settings: await getRunSettings(d),
@@ -62,6 +65,47 @@ export default function Running() {
         </Card>
       )}
       <Button label={t('Enregistrer une autre course', 'Log another run')} variant="secondary" onPress={() => router.push('/run/new')} />
+      <Card>
+        <Text weight="600">{t('Importer depuis Strava', 'Import from Strava')}</Text>
+        <Text variant="sm" color="textMuted">
+          {t(
+            'Sur strava.com : Paramètres, Mon compte, Télécharger ou supprimer votre compte, puis « Demander votre archive ». Dans le zip reçu par e-mail, choisis le fichier activities.csv. Seules les courses sont ajoutées, sans doublons.',
+            'On strava.com: Settings, My Account, Download or Delete Your Account, then “Request your archive”. In the zip you get by email, pick the activities.csv file. Only runs are added, without duplicates.',
+          )}
+        </Text>
+        <Button
+          label={t('Choisir activities.csv', 'Pick activities.csv')}
+          variant="secondary"
+          loading={importing}
+          onPress={async () => {
+            setImporting(true);
+            setImported(null);
+            try {
+              const r = await importStravaFile(db);
+              if (r) {
+                setImported({
+                  ok: true,
+                  text: t(
+                    `${r.added} course(s) ajoutée(s)${r.duplicates ? `, ${r.duplicates} déjà présente(s)` : ''}${r.skipped ? `, ${r.skipped} illisible(s)` : ''}.`,
+                    `${r.added} run(s) added${r.duplicates ? `, ${r.duplicates} already there` : ''}${r.skipped ? `, ${r.skipped} unreadable` : ''}.`,
+                  ),
+                });
+                await syncReminders(db);
+                reload();
+              }
+            } catch (e) {
+              setImported({ ok: false, text: (e as Error).message });
+            } finally {
+              setImporting(false);
+            }
+          }}
+        />
+        {imported ? (
+          <Text variant="sm" color={imported.ok ? 'success' : 'danger'} live>
+            {imported.text}
+          </Text>
+        ) : null}
+      </Card>
 
       <Row wrap gap={2}>
         <StatTile label={t('Cette semaine', 'This week')} value={`${thisWeek} km`} />

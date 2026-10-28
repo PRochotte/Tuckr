@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
-import { useDb } from '@/data/hooks';
+import { useDb, useLoad } from '@/data/hooks';
 import { addRun, formatPace, RUN_KINDS, runKindLabel, WEATHER, weatherLabel } from '@/data/runs';
 import type { RunKind, Weather } from '@/data/types';
 import { addDays, formatDay, localDate } from '@/data/util';
+import { runWeather, savedCity } from '@/data/weather';
 import { Button, Card, Chip, Field, NumberField, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
 import { t } from '@/i18n';
 import { syncReminders } from '@/notify';
@@ -28,6 +29,26 @@ export default function NewRun() {
   const [calories, setCalories] = useState(0);
   const [weather, setWeather] = useState<Weather[]>([]);
   const [temp, setTemp] = useState<number | null>(null);
+  const { data: lastCity } = useLoad((d) => savedCity(d));
+  const [city, setCity] = useState<string | null>(null);
+  const [hour, setHour] = useState(new Date().getHours());
+  const [weatherMsg, setWeatherMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [fetching, setFetching] = useState(false);
+
+  async function fillWeather() {
+    setFetching(true);
+    setWeatherMsg(null);
+    try {
+      const w = await runWeather(db, city ?? lastCity ?? '', date, hour);
+      setWeather(w.weather);
+      setTemp(w.temp_c);
+      setWeatherMsg({ ok: true, text: t(`Météo à ${w.place} vers ${hour} h.`, `Weather in ${w.place} around ${hour}:00.`) });
+    } catch (e) {
+      setWeatherMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setFetching(false);
+    }
+  }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const duration = minutes * 60 + seconds;
@@ -96,6 +117,17 @@ export default function NewRun() {
       <NumberField label={t('Calories', 'Calories')} value={calories} onChange={setCalories} max={5000} step={10} unit="kcal" />
 
       <SectionTitle>{t('Météo (facultatif)', 'Weather (optional)')}</SectionTitle>
+      <Field label={t('Ville', 'City')} value={city ?? lastCity ?? ''} onChangeText={setCity} placeholder={t('Ex. Lyon', 'E.g. Lyon')} />
+      <NumberField label={t('Heure de la course', 'Time of the run')} value={hour} onChange={setHour} min={0} max={23} step={1} unit="h" />
+      <Button label={t('Remplir avec la météo du jour', 'Fill in the weather')} variant="secondary" size="sm" loading={fetching} onPress={fillWeather} />
+      <Text variant="xs" color="textMuted">
+        {t('Envoie seulement la ville, la date et l’heure au service gratuit Open-Meteo. Tu peux aussi cocher à la main.', 'Sends only the city, date and hour to the free Open-Meteo service. You can also tick by hand.')}
+      </Text>
+      {weatherMsg ? (
+        <Text variant="sm" color={weatherMsg.ok ? 'success' : 'danger'} live>
+          {weatherMsg.text}
+        </Text>
+      ) : null}
       <Row wrap gap={1}>
         {WEATHER.map((w) => (
           <Chip key={w} label={weatherLabel(w)} selected={weather.includes(w)} onPress={() => setWeather((cur) => (cur.includes(w) ? cur.filter((x) => x !== w) : [...cur, w]))} />

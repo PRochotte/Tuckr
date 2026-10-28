@@ -135,3 +135,20 @@ export async function periodTotals(db: SQLiteDatabase, weeks: number) {
   );
   return { sessions: s?.sessions ?? 0, minutes: Math.round(s?.minutes ?? 0), sets: sets?.n ?? 0, prs: prs?.n ?? 0 };
 }
+
+// Sets per muscle over the last `days` (main work only: warm-up and cool-down do not count), as a
+// weekly average. A secondary muscle counts half a set. Every muscle is listed, untrained ones at 0.
+export type MuscleLoad = { slug: string; name: string; region: 'upper' | 'core' | 'lower'; perWeek: number };
+export async function muscleSets(db: SQLiteDatabase, days: number, today = localDate()): Promise<MuscleLoad[]> {
+  const rows = await db.getAllAsync<{ slug: string; name: string; region: MuscleLoad['region']; sets: number }>(
+    `select m.slug, m.name, m.body_region as region,
+       coalesce((select sum(case when em.is_primary then 1.0 else 0.5 end)
+         from set_logs s join workout_sessions w on w.id = s.workout_session_id
+         join exercise_muscles em on em.exercise_id = s.exercise_id and em.muscle_id = m.id
+         left join routine_items ri on ri.id = s.routine_item_id
+         where w.status = 'finished' and substr(w.started_at, 1, 10) > ? and coalesce(ri.phase, 'strength') in ('skill', 'strength')), 0) as sets
+     from muscles m order by case m.body_region when 'upper' then 0 when 'core' then 1 else 2 end, m.rowid`,
+    addDays(today, -days),
+  );
+  return rows.map((r) => ({ slug: r.slug, name: r.name, region: r.region, perWeek: Math.round((r.sets * 7 * 10) / days) / 10 }));
+}

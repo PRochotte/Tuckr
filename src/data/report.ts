@@ -6,7 +6,8 @@ import * as Sharing from 'expo-sharing';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { phaseLabel } from './routines';
-import type { Phase } from './types';
+import { formatDuration, formatPace, pace, runExtras, runKindLabel } from './runs';
+import type { Phase, Run } from './types';
 import { localDate } from './util';
 import { painLabel, type PainArea } from './workouts';
 import { locale, t as tr } from '@/i18n';
@@ -32,7 +33,7 @@ function setText(s: SetRow) {
   return `${v}${load}${s.rpe ? ` · RPE ${s.rpe}` : ''}${s.pr ? ` <b class="pr">${tr('record', 'record')}</b>` : ''}`;
 }
 
-export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: string; sessions: number }> {
+export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: string; sessions: number; runs: number }> {
   const sessions = await db.getAllAsync<SessionRow>(
     "select id, routine_name, started_at, ended_at, notes, pain from workout_sessions where status = 'finished' order by started_at desc",
   );
@@ -74,6 +75,20 @@ export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: stri
       ${pain ? `<p class="notes"><b>${tr('Douleurs', 'Pain')} :</b> ${esc(pain)}</p>` : ''}</section>`;
   });
 
+  const runs = await db.getAllAsync<Run>('select * from runs order by run_on desc, created_at desc');
+  const km = Math.round(runs.reduce((sum, r) => sum + r.distance_km, 0) * 10) / 10;
+  const runSection = runs.length
+    ? `<section id="runs"><div class="head"><h2>${tr('Courses', 'Runs')}</h2><span>${runs.length} ${tr('sorties', 'runs')} · ${km} km</span></div>
+      <table><tr><th>${tr('Date', 'Date')}</th><th>${tr('Type', 'Type')}</th><th>km</th><th>${tr('Durée', 'Time')}</th><th>${tr('Allure', 'Pace')}</th></tr>${runs
+        .map((r) => {
+          const extra = [runExtras(r), r.rpe ? `RPE ${r.rpe}` : '', r.notes ?? ''].filter(Boolean).join(' · ');
+          return `<tr><td>${esc(shortDay(`${r.run_on}T12:00:00`))}</td><td>${esc(runKindLabel(r.kind))}</td><td>${r.distance_km}</td><td>${formatDuration(r.duration_s)}</td><td>${esc(formatPace(pace(r)))}</td></tr>${
+            extra ? `<tr class="extra"><td colspan="5">${esc(extra)}</td></tr>` : ''
+          }`;
+        })
+        .join('')}</table></section>`
+    : '';
+
   const toc = sessions.map((w, i) => `<li><a href="#s${i}">${esc(w.routine_name)}</a><span>${esc(shortDay(w.started_at))}</span></li>`).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { margin: 16mm 14mm; }
@@ -85,19 +100,22 @@ export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: stri
     ol { padding-left: 18pt; } li { display: flex; justify-content: space-between; border-bottom: 1px solid #E4E0DA; padding: 3pt 0; }
     section { page-break-before: always; } .head { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #1C1A17; padding-bottom: 4pt; }
     .ex { page-break-inside: avoid; border-bottom: 1px solid #E4E0DA; padding: 5pt 0; } .exh { display: flex; justify-content: space-between; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6pt; } th { text-align: left; color: #5F5951; font-weight: normal; border-bottom: 1px solid #1C1A17; }
+    td { padding: 3pt 0; border-bottom: 1px solid #E4E0DA; } tr.extra td { color: #5F5951; font-size: 9.5pt; padding-top: 0; } tr { page-break-inside: avoid; }
     .set { padding-left: 22pt; } .pr { color: #1D7542; } .notes { background: #EDEAE5; padding: 6pt; border-radius: 4pt; }
   </style></head><body>
-    <h1>${tr('Historique des séances', 'Workout history')}</h1>
-    <p class="sub">${sessions.length} ${tr('séances', 'sessions')} · ${tr('exporté le', 'exported on')} ${esc(day(new Date().toISOString()))}</p>
-    <h3>${tr('Sommaire', 'Contents')}</h3><ol>${toc}</ol>
+    <h1>${tr('Historique d’entraînement', 'Training history')}</h1>
+    <p class="sub">${sessions.length} ${tr('séances', 'sessions')}${runs.length ? ` · ${runs.length} ${tr('courses', 'runs')}` : ''} · ${tr('exporté le', 'exported on')} ${esc(day(new Date().toISOString()))}</p>
+    <h3>${tr('Sommaire', 'Contents')}</h3><ol>${runs.length ? `<li><a href="#runs">${tr('Courses', 'Runs')}</a><span>${runs.length} · ${km} km</span></li>` : ''}${toc}</ol>
+    ${runSection}
     ${body.join('')}
   </body></html>`;
-  return { html, sessions: sessions.length };
+  return { html, sessions: sessions.length, runs: runs.length };
 }
 
 export async function exportHistoryPdf(db: SQLiteDatabase) {
-  const { html, sessions } = await buildHistoryHtml(db);
-  if (!sessions) throw new Error(tr('Aucune séance terminée à exporter.', 'No finished session to export.'));
+  const { html, sessions, runs } = await buildHistoryHtml(db);
+  if (!sessions && !runs) throw new Error(tr('Aucune séance ni course à exporter.', 'No session or run to export.'));
   if (process.env.EXPO_OS === 'web') {
     // expo-print on the web only prints the current page: open the report and let the browser save it as PDF
     const w = window.open('', '_blank');

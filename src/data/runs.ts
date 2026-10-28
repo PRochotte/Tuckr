@@ -1,7 +1,10 @@
+import * as DocumentPicker from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getSetting, setSetting } from './settings';
 import { weekStart } from './stats';
+import { stravaRuns } from './strava';
 import type { Run, RunKind, Weather } from './types';
 import { addDays, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
@@ -55,6 +58,42 @@ export function runExtras(r: Run) {
     r.calories ? `${r.calories} kcal` : '',
     [weather, r.temp_c != null ? `${r.temp_c} °C` : ''].filter(Boolean).join(' '),
   ].filter(Boolean).join(' · ');
+}
+
+// Strava export: picks activities.csv and adds the runs not already logged (same day, distance within
+// 50 m, time within a minute), so importing the same file twice adds nothing.
+export async function importStravaFile(db: SQLiteDatabase): Promise<{ added: number; duplicates: number; skipped: number } | null> {
+  const res = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', '*/*'], copyToCacheDirectory: true });
+  if (res.canceled || !res.assets?.length) return null;
+  const asset = res.assets[0];
+  const text = process.env.EXPO_OS === 'web' && asset.file ? await asset.file.text() : await new File(asset.uri).text();
+  let parsed: ReturnType<typeof stravaRuns>;
+  try {
+    parsed = stravaRuns(text);
+  } catch {
+    throw new Error(tr('Ce n’est pas le fichier activities.csv de Strava.', 'This is not Strava’s activities.csv file.'));
+  }
+  const existing = await db.getAllAsync<{ run_on: string; distance_km: number; duration_s: number }>('select run_on, distance_km, duration_s from runs');
+  let added = 0;
+  let duplicates = 0;
+  let skipped = parsed.skipped;
+  await db.withTransactionAsync(async () => {
+    for (const r of parsed.runs) {
+      const dup = existing.some((e) => e.run_on === r.run_on && Math.abs(e.distance_km - r.distance_km) < 0.05 && Math.abs(e.duration_s - r.duration_s) < 60);
+      if (dup) {
+        duplicates++;
+        continue;
+      }
+      try {
+        await addRun(db, r);
+        existing.push(r);
+        added++;
+      } catch {
+        skipped++; // a figure out of range (e.g. a heart-rate glitch)
+      }
+    }
+  });
+  return { added, duplicates, skipped };
 }
 
 export async function deleteRun(db: SQLiteDatabase, id: string) {

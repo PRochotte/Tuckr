@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
 import { defaultItem, getRoutineWithItems } from './programs';
-import { addItem } from './routines';
+import { addItem, newRoutine } from './routines';
 import type { Exercise, Phase, RoutineFormat, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
@@ -138,6 +138,15 @@ export async function keepEditsInRoutine(db: SQLiteDatabase, sessionId: string) 
     }
   }
   await db.runAsync('update workout_sessions set plan_edits = null where id = ?', sessionId);
+}
+
+// A free session becomes a routine of its own: an empty routine, then the session's exercises
+// copied in like any kept change. The session is linked to it so the history shows where it came from.
+export async function saveSessionAsRoutine(db: SQLiteDatabase, sessionId: string, name: string) {
+  const routineId = await newRoutine(db, name);
+  await db.runAsync('update workout_sessions set routine_id = ?, routine_name = ? where id = ?', routineId, name, sessionId);
+  await keepEditsInRoutine(db, sessionId);
+  return routineId;
 }
 
 // 1, 2, 3 … top … 3, 2, 1. Timed exercises keep their sets: a pyramid of seconds makes little sense.
