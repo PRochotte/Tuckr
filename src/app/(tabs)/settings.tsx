@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, Switch, View } from 'react-native';
 
 import { autoBackup, autoBackupSupported, backupFolderName, exportCsv, exportJson, lastExport, pickBackupFile, pickBackupFolder, resetAll, restoreBackup } from '@/data/backup';
+import { exportHistoryPdf } from '@/data/report';
 import { getSetting, setSetting } from '@/data/settings';
 import { reminderSettings, setupNotifications, syncReminders } from '@/notify';
 import { generateDemoHistory } from '@/data/demo';
@@ -225,6 +226,17 @@ export default function Settings() {
           variant="secondary"
           loading={busy === 'csv'}
           onPress={() => run('csv', async () => `${t('Fichier créé', 'File created')} : ${await exportCsv(db)}`)}
+        />
+        <Button
+          label={t('Exporter l’historique (PDF)', 'Export history (PDF)')}
+          variant="secondary"
+          loading={busy === 'pdf'}
+          onPress={() =>
+            run('pdf', async () => {
+              await exportHistoryPdf(db);
+              return t('Historique exporté en PDF.', 'History exported as PDF.');
+            })
+          }
         />
         <Button
           label={t('Restaurer une sauvegarde', 'Restore a backup')}

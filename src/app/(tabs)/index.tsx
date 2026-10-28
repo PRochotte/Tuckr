@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { ChevronRight, Flame, Footprints, Play, Plus } from 'lucide-react-native';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { getMessages, getTrackStates } from '@/coach/engine';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
@@ -176,14 +176,17 @@ export default function Today() {
       ) : null}
 
       {data?.run ? (
-        <Card tone={data.run.date === today ? 'accent' : 'default'} onPress={() => router.push('/run')} accessibilityLabel={`${t('Course', 'Run')} : ${data.run.title}`}>
-          <Row>
-            <Footprints color={colors.success} size={20} />
-            <Text variant="sm" color="textMuted">
-              {data.run.date === today ? t('Course aujourd’hui', 'Run today') : `${t('Prochaine course', 'Next run')} · ${formatDay(data.run.date)}`}
-            </Text>
-          </Row>
-          <Text variant="lg">{data.run.title}</Text>
+        <Card tone={data.run.date === today ? 'accent' : 'default'}>
+          {/* only the text opens the running page: a pressable card cannot hold the log button */}
+          <Pressable accessibilityRole="button" accessibilityLabel={`${t('Course', 'Run')} : ${data.run.title}`} onPress={() => router.push('/run')} style={{ gap: space[1] }}>
+            <Row>
+              <Footprints color={colors.success} size={20} />
+              <Text variant="sm" color="textMuted">
+                {data.run.date === today ? t('Course aujourd’hui', 'Run today') : `${t('Prochaine course', 'Next run')} · ${formatDay(data.run.date)}`}
+              </Text>
+            </Row>
+            <Text variant="lg">{data.run.title}</Text>
+          </Pressable>
           {data.run.date === today ? (
             <>
               <Text color="textMuted">{data.run.detail}</Text>
