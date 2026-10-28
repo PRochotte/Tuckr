@@ -14,7 +14,7 @@ export async function generateDemoHistory(db: SQLiteDatabase, sessions = 20) {
   for (let k = sessions; k >= 1; k--) {
     const routineId = routines[k % routines.length].id;
     const marker = new Date().toISOString();
-    const id = await startWorkout(db, { routineId });
+    const id = await startWorkout(db, { routineId, plannedSessionId: null });
     const w = await getWorkout(db, id);
     if (!w) continue;
     const progress = sessions - k; // later sessions are a little stronger

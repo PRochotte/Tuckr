@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronRight, Flame, Footprints, Play } from 'lucide-react-native';
+import { ChevronRight, Flame, Footprints, Play, Plus } from 'lucide-react-native';
 import { View } from 'react-native';
 
 import { getMessages, getTrackStates } from '@/coach/engine';
@@ -36,7 +36,7 @@ export default function Today() {
   const next = todo.length ? null : (data?.upcoming ?? []).find((s) => s.status === 'planned' && s.scheduled_on > today);
   const lvl = levelForXp(data?.xp ?? 0);
 
-  async function start(routineId: string, plannedId: string) {
+  async function start(routineId: string | null, plannedId?: string) {
     const id = await startWorkout(db, { routineId, plannedSessionId: plannedId });
     router.push(`/workout/${id}`);
   }
@@ -156,6 +156,24 @@ export default function Today() {
           action={<Button label={t('Voir les programmes', 'See programs')} onPress={() => router.push('/programs')} />}
         />
       )}
+
+      {/* any day: a session off the plan, without building a routine first */}
+      {data && !data.open ? (
+        <Card>
+          <Text weight="600">{t('Envie d’autre chose ?', 'Fancy something else?')}</Text>
+          <Text variant="sm" color="textMuted">
+            {t('Une routine fait avancer ton programme le jour où tu la fais. En séance libre, tu ajoutes les exercices au fur et à mesure.', 'A routine moves your program on the day you do it. In a free session, add exercises as you go.')}
+          </Text>
+          <Row gap={2}>
+            <View style={{ flex: 1 }}>
+              <Button label={t('Séance libre', 'Free session')} variant="secondary" onPress={() => start(null)} icon={<Plus color={colors.text} size={18} />} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button label={t('Choisir une routine', 'Pick a routine')} variant="secondary" onPress={() => router.push({ pathname: '/programs', params: { tab: 'routines', at: String(Date.now()) } })} />
+            </View>
+          </Row>
+        </Card>
+      ) : null}
 
       {data?.run ? (
         <Card tone={data.run.date === today ? 'accent' : 'default'} onPress={() => router.push('/run')} accessibilityLabel={`${t('Course', 'Run')} : ${data.run.title}`}>

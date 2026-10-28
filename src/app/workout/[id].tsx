@@ -557,6 +557,11 @@ export default function Workout() {
             </View>
           ) : null}
         </Card>
+      ) : !data.plan.length ? (
+        <Card tone="accent" style={{ alignItems: 'center' }}>
+          <Text variant="xl">{t('Séance libre', 'Free session')}</Text>
+          <Text color="textMuted">{t('Ajoute un exercice pour commencer, puis les suivants au fur et à mesure.', 'Add an exercise to start, then the next ones as you go.')}</Text>
+        </Card>
       ) : (
         <Card tone="accent" style={{ alignItems: 'center' }}>
           <Text variant="xl">{t('Toutes les séries sont faites', 'All sets are done')}</Text>
@@ -564,10 +569,10 @@ export default function Workout() {
         </Card>
       )}
 
-      <Button label={t('Terminer la séance', 'Finish the workout')} variant={current ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
+      <Button label={t('Terminer la séance', 'Finish the workout')} variant={current || !data.plan.length ? 'secondary' : 'primary'} size="lg" onPress={finish} loading={busy} />
       <Button
         label={t('Ajouter un exercice', 'Add an exercise')}
-        variant="ghost"
+        variant={!data.plan.length ? 'primary' : current ? 'ghost' : 'secondary'}
         icon={<Plus color={colors.accent} size={18} />}
         onPress={() => router.push(`/routine/pick?session=${id}&phase=${current?.item.phase ?? 'strength'}`)}
       />

@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, Footprints, Plus } from 'lucide-react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -20,7 +20,11 @@ const SOURCE = (s: string) =>
 export default function Plans() {
   const db = useDb();
   const { colors, scheme } = useTheme();
-  const [tab, setTab] = useState<'programs' | 'routines'>('programs');
+  // ?tab=routines&at=… (from Today) opens the routines; a new `at` wins over the last manual choice
+  const { tab: asked, at } = useLocalSearchParams<{ tab?: string; at?: string }>();
+  const [picked, setPicked] = useState<{ at?: string; tab: 'programs' | 'routines' } | null>(null);
+  const tab = picked && picked.at === at ? picked.tab : asked === 'routines' ? 'routines' : 'programs';
+  const setTab = (v: 'programs' | 'routines') => setPicked({ at, tab: v });
   const { data: programs } = useLoad(listJourneys);
   const { data: routines } = useLoad(listRoutines);
   const { data: run } = useLoad((d) => nextRun(d));

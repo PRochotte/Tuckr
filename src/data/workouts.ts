@@ -4,25 +4,42 @@ import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
 import { defaultItem, getRoutineWithItems } from './programs';
 import { addItem } from './routines';
 import type { Exercise, Phase, RoutineFormat, RoutineItem } from './types';
-import { daysBetween, localDate, nowIso, uuid } from './util';
+import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
 
 export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
 // load_kg: added weight (> 0) or assistance (< 0) actually used for the set
 export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null; load_kg: number | null };
 
-export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string; plannedSessionId?: string | null }): Promise<string> {
-  // resume an unfinished session for the same routine instead of opening a second one
+// No routine: a free session, built by adding exercises as you go.
+// No planned session given: the routine counts for its next planned day this week, so the program
+// can be followed in any order (null opts out).
+export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string | null; plannedSessionId?: string | null }): Promise<string> {
+  // resume an unfinished session for the same routine (or free session) instead of opening a second one
   const open = await db.getFirstAsync<{ id: string }>(
-    "select id from workout_sessions where status = 'in_progress' and routine_id = ? order by started_at desc limit 1",
+    "select id from workout_sessions where status = 'in_progress' and routine_id is ? order by started_at desc limit 1",
     opts.routineId,
   );
   if (open) return open.id;
-  const { routine } = await getRoutineWithItems(db, opts.routineId);
+  const routine = opts.routineId ? (await getRoutineWithItems(db, opts.routineId)).routine : null;
+  let planned = opts.plannedSessionId;
+  if (planned === undefined && opts.routineId) {
+    const today = localDate();
+    const monday = addDays(today, 1 - weekday(today));
+    planned =
+      (
+        await db.getFirstAsync<{ id: string }>(
+          `select p.id from planned_sessions p join journeys j on j.id = p.journey_id
+           where j.status = 'active' and p.status = 'planned' and p.routine_id = ? and p.scheduled_on >= ? and p.scheduled_on < ?
+           order by p.scheduled_on limit 1`,
+          opts.routineId, monday, addDays(monday, 7),
+        )
+      )?.id ?? null;
+  }
   const id = uuid();
   await db.runAsync(
     "insert into workout_sessions (id, planned_session_id, routine_id, routine_name, started_at, status) values (?, ?, ?, ?, ?, 'in_progress')",
-    id, opts.plannedSessionId ?? null, opts.routineId, routine?.name ?? tr('Séance', 'Workout'), nowIso(),
+    id, planned ?? null, opts.routineId, routine?.name ?? tr('Séance libre', 'Free session'), nowIso(),
   );
   return id;
 }

@@ -3,7 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { Suspense, useEffect } from 'react';
-import { ActivityIndicator, AppState, useColorScheme, View } from 'react-native';
+import { ActivityIndicator, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ProfileProvider } from '@/data/hooks';
@@ -11,7 +11,6 @@ import { DATABASE_NAME, migrateDbIfNeeded } from '@/db/migrate';
 import { ThemeProvider, useTheme } from '@/theme/theme';
 import { tokens } from '@/theme/tokens';
 import { LanguageProvider, t } from '@/i18n';
-import { refreshWidget } from '@/widget';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -19,9 +18,6 @@ function Navigator() {
   const { colors, scheme } = useTheme();
   useEffect(() => {
     SplashScreen.hideAsync();
-    // the home-screen widget is redrawn whenever the app is left, so it shows what was just planned or done
-    const sub = AppState.addEventListener('change', (state) => state === 'background' && refreshWidget());
-    return () => sub.remove();
   }, []);
   return (
     <>
