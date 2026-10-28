@@ -116,5 +116,13 @@ export type Run = {
   duration_s: number;
   rpe: number | null;
   notes: string | null;
+  elevation_m: number | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  cadence: number | null;
+  calories: number | null;
+  weather: string | null; // comma list of Weather
+  temp_c: number | null;
   created_at: string;
 };
+export type Weather = 'sun' | 'clouds' | 'rain' | 'wind' | 'snow' | 'fog';

@@ -162,7 +162,7 @@ export default function Today() {
         <Card>
           <Text weight="600">{t('Envie d’autre chose ?', 'Fancy something else?')}</Text>
           <Text variant="sm" color="textMuted">
-            {t('Une routine fait avancer ton programme le jour où tu la fais. En séance libre, tu ajoutes les exercices au fur et à mesure.', 'A routine moves your program on the day you do it. In a free session, add exercises as you go.')}
+            {t('Une routine fait avancer ton programme le jour où tu la fais. En séance libre, tu ajoutes les exercices au fur et à mesure. Une course faite ? Note-la avec les chiffres de Strava.', 'A routine moves your program on the day you do it. In a free session, add exercises as you go. Been for a run? Log it with your Strava figures.')}
           </Text>
           <Row gap={2}>
             <View style={{ flex: 1 }}>
@@ -172,6 +172,7 @@ export default function Today() {
               <Button label={t('Choisir une routine', 'Pick a routine')} variant="secondary" onPress={() => router.push({ pathname: '/programs', params: { tab: 'routines', at: String(Date.now()) } })} />
             </View>
           </Row>
+          <Button label={t('J’ai couru', 'I went for a run')} variant="secondary" onPress={() => router.push('/run/new')} icon={<Footprints color={colors.text} size={18} />} />
         </Card>
       ) : null}
 

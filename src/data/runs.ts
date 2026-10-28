@@ -2,7 +2,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { getSetting, setSetting } from './settings';
 import { weekStart } from './stats';
-import type { Run, RunKind } from './types';
+import type { Run, RunKind, Weather } from './types';
 import { addDays, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
 
@@ -20,13 +20,41 @@ export const runKindLabel = (k: RunKind) =>
 export const RUN_KINDS: RunKind[] = ['easy', 'intervals', 'tempo', 'long', 'race'];
 
 // ---------- log ----------
-export async function addRun(db: SQLiteDatabase, r: Omit<Run, 'id' | 'created_at'>) {
+export const WEATHER: Weather[] = ['sun', 'clouds', 'rain', 'wind', 'snow', 'fog'];
+export const weatherLabel = (w: Weather) =>
+  ({ sun: tr('Soleil', 'Sun'), clouds: tr('Nuageux', 'Cloudy'), rain: tr('Pluie', 'Rain'), wind: tr('Vent', 'Wind'), snow: tr('Neige', 'Snow'), fog: tr('Brouillard', 'Fog') })[w];
+
+export type NewRun = Pick<Run, 'run_on' | 'kind' | 'distance_km' | 'duration_s' | 'rpe' | 'notes'> &
+  Partial<Pick<Run, 'elevation_m' | 'avg_hr' | 'max_hr' | 'cadence' | 'calories' | 'weather' | 'temp_c'>>;
+
+// Optional figures (Strava, a watch) are kept only when given; out-of-range ones are refused, not clamped.
+export async function addRun(db: SQLiteDatabase, r: NewRun) {
   if (!(r.distance_km > 0)) throw new Error(tr('Indique la distance.', 'Enter the distance.'));
   if (!(r.duration_s > 0)) throw new Error(tr('Indique la durée.', 'Enter the duration.'));
+  const hr = (v: number | null | undefined) => (v ? Math.round(v) : null);
+  for (const v of [r.avg_hr, r.max_hr]) if (v && (v < 30 || v > 250)) throw new Error(tr('Fréquence cardiaque entre 30 et 250.', 'Heart rate between 30 and 250.'));
+  if (r.avg_hr && r.max_hr && r.avg_hr > r.max_hr) throw new Error(tr('La FC moyenne dépasse la FC max.', 'Average heart rate is above the max.'));
+  if (r.cadence && (r.cadence < 50 || r.cadence > 250)) throw new Error(tr('Cadence entre 50 et 250 pas/min.', 'Cadence between 50 and 250 spm.'));
+  if (r.temp_c != null && (r.temp_c < -40 || r.temp_c > 60)) throw new Error(tr('Température entre -40 et 60 °C.', 'Temperature between -40 and 60 °C.'));
   await db.runAsync(
-    'insert into runs (id, run_on, kind, distance_km, duration_s, rpe, notes, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)',
-    uuid(), r.run_on, r.kind, r.distance_km, r.duration_s, r.rpe, r.notes?.trim() || null, nowIso(),
+    `insert into runs (id, run_on, kind, distance_km, duration_s, rpe, notes, elevation_m, avg_hr, max_hr, cadence, calories, weather, temp_c, created_at)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    uuid(), r.run_on, r.kind, r.distance_km, r.duration_s, r.rpe, r.notes?.trim() || null,
+    r.elevation_m ? Math.round(r.elevation_m) : null, hr(r.avg_hr), hr(r.max_hr), r.cadence ? Math.round(r.cadence) : null,
+    r.calories ? Math.round(r.calories) : null, r.weather || null, r.temp_c ?? null, nowIso(),
   );
+}
+
+// One line with whatever optional figures and weather were noted, or '' when none.
+export function runExtras(r: Run) {
+  const weather = r.weather ? r.weather.split(',').map((w) => weatherLabel(w as Weather)).join(', ') : '';
+  return [
+    r.elevation_m ? `D+ ${r.elevation_m} m` : '',
+    r.avg_hr ? tr(`FC ${r.avg_hr}${r.max_hr ? ` (max ${r.max_hr})` : ''} bpm`, `HR ${r.avg_hr}${r.max_hr ? ` (max ${r.max_hr})` : ''} bpm`) : r.max_hr ? tr(`FC max ${r.max_hr} bpm`, `Max HR ${r.max_hr} bpm`) : '',
+    r.cadence ? tr(`${r.cadence} pas/min`, `${r.cadence} spm`) : '',
+    r.calories ? `${r.calories} kcal` : '',
+    [weather, r.temp_c != null ? `${r.temp_c} °C` : ''].filter(Boolean).join(' '),
+  ].filter(Boolean).join(' · ');
 }
 
 export async function deleteRun(db: SQLiteDatabase, id: string) {

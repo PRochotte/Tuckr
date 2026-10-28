@@ -431,6 +431,13 @@ create table runs (
   duration_s integer not null check (duration_s > 0),
   rpe real check (rpe between 1 and 10),
   notes text,
+  elevation_m integer check (elevation_m >= 0),   -- v6: figures copied from Strava or a watch, all optional
+  avg_hr integer check (avg_hr between 30 and 250),
+  max_hr integer check (max_hr between 30 and 250),
+  cadence integer check (cadence between 50 and 250), -- steps per minute
+  calories integer check (calories >= 0),
+  weather text,                       -- v6: comma list (sun, clouds, rain, wind, snow, fog)
+  temp_c real check (temp_c between -40 and 60),
   created_at text not null
 );
 create index ix_runs_date on runs (run_on);

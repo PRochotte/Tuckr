@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react-native';
 import { Alert, Platform, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
-import { deleteRun, formatDuration, formatPace, getRunSettings, listRuns, nextRun, pace, runKindLabel, saveRunSettings, weeklyRunKm } from '@/data/runs';
+import { deleteRun, formatDuration, formatPace, getRunSettings, listRuns, nextRun, pace, runExtras, runKindLabel, saveRunSettings, weeklyRunKm } from '@/data/runs';
 import { formatDay, localDate, weekdayLong } from '@/data/util';
 import { space, useTheme } from '@/theme/theme';
 import { StatTile } from '@/ui/charts';
@@ -119,6 +119,11 @@ export default function Running() {
                 {r.rpe ? ` · RPE ${r.rpe}` : ''}
                 {r.notes ? ` · ${r.notes}` : ''}
               </Text>
+              {runExtras(r) ? (
+                <Text variant="sm" color="textMuted">
+                  {runExtras(r)}
+                </Text>
+              ) : null}
             </View>
             <IconButton
               label={t('Supprimer cette course', 'Delete this run')}
