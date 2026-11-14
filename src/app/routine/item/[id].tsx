@@ -51,7 +51,6 @@ export default function ItemEditor() {
     setError(null);
   };
   const unitWord = f.unit === 'seconds' ? 's' : t('rép.', 'reps');
-  const step = f.unit === 'seconds' ? 5 : 1;
   const preview = validateItem(f);
 
   async function save() {
@@ -121,8 +120,8 @@ export default function ItemEditor() {
 
       <SectionTitle>{t('Objectif par série', 'Target per set')}</SectionTitle>
       <Row wrap style={{ gap: space[3] }}>
-        <MiniStepper label="Min" value={f.target_min} onChange={(v) => set({ target_min: v })} min={1} max={999} step={step} unit={unitWord} />
-        <MiniStepper label="Max" value={f.target_max} onChange={(v) => set({ target_max: v })} min={1} max={999} step={step} unit={unitWord} />
+        <MiniStepper label="Min" value={f.target_min} onChange={(v) => set({ target_min: v })} min={1} max={999} unit={unitWord} />
+        <MiniStepper label="Max" value={f.target_max} onChange={(v) => set({ target_max: v })} min={1} max={999} unit={unitWord} />
       </Row>
       <Text variant="xs" color="textMuted">
         {t('Tu commences en bas de la fourchette ; l’objectif monte d’un cran à chaque séance réussie.', 'You start at the bottom of the range; the target goes up a step after each successful session.')}
@@ -147,7 +146,7 @@ export default function ItemEditor() {
         ))}
       </Row>
       {f.superset_group != null ? (
-        <MiniStepper label={t('Repos avant l’exercice suivant du superset', 'Rest before the next exercise of the superset')} value={f.inner_rest_seconds ?? 0} onChange={(v) => set({ inner_rest_seconds: v })} min={0} max={300} step={5} unit="s" />
+        <MiniStepper label={t('Repos avant l’exercice suivant du superset', 'Rest before the next exercise of the superset')} value={f.inner_rest_seconds ?? 0} onChange={(v) => set({ inner_rest_seconds: v })} min={0} max={300} step={1} unit="s" />
       ) : null}
 
       <SectionTitle>{t('Résistance ou aide', 'Resistance or assistance')}</SectionTitle>

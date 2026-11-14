@@ -15,6 +15,8 @@ import {
   hasEdits,
   isMainPhase,
   keepEditsInRoutine,
+  modInWorkout,
+  type ItemMod,
   saveSessionAsRoutine,
   logSet,
   pyramidLadder,
@@ -107,6 +109,23 @@ export const formatLabel = (f: RoutineFormat, minutes: number) =>
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+const LOADS: { resistance: PlanItem['resistance']; kg: number | null; label: () => string }[] = [
+  { resistance: 'none', kg: null, label: () => t('Normal', 'Normal') },
+  { resistance: 'weight', kg: 5, label: () => t('Lesté', 'Weighted') },
+  { resistance: 'band', kg: null, label: () => t('Élastique', 'Band') },
+  { resistance: 'counterweight', kg: 10, label: () => t('Assisté (kg)', 'Assisted (kg)') },
+];
+const STYLES: { key: string; style: PlanItem['style']; eccentric: boolean; label: () => string }[] = [
+  { key: 'normal', style: 'normal', eccentric: false, label: () => t('Rythme normal', 'Normal tempo') },
+  { key: 'explosive', style: 'explosive', eccentric: false, label: () => t('Explosif', 'Explosive') },
+  { key: 'pause', style: 'pause', eccentric: false, label: () => t('Pause en bas', 'Paused') },
+  { key: 'slow', style: 'normal', eccentric: true, label: () => t('Descente lente', 'Slow lowering') },
+];
+const modLabel = (it: PlanItem) =>
+  [LOADS.find((l) => l.resistance === it.resistance)?.label(), it.style !== 'normal' || it.eccentric ? STYLES.find((st) => st.style === it.style && st.eccentric === !!it.eccentric)?.label() : null]
+    .filter(Boolean)
+    .join(', ');
+
 function loadLabel(it: PlanItem) {
   if (it.resistance === 'weight' && it.load_kg) return `+${it.load_kg} kg`;
   if (it.resistance === 'counterweight' && it.load_kg) return t(`aide ${it.load_kg} kg`, `assist ${it.load_kg} kg`);
@@ -195,6 +214,7 @@ export default function Workout() {
   const value = edit?.key === currentKey ? edit.value : (current?.target ?? 0);
   const setValue = (v: number) => setEdit({ key: currentKey, value: v });
   const hold = holdState?.key === currentKey ? holdState : null;
+  const [showMods, setShowMods] = useState(false);
   const [rpeState, setRpeState] = useState<{ key: string; rpe: number } | null>(null);
   const rpe = rpeState?.key === currentKey ? rpeState.rpe : null;
   // load changed in the player sticks for the rest of that exercise's sets
@@ -286,16 +306,22 @@ export default function Workout() {
 
   // negative while the 3-second countdown runs
   const holdSecs = hold ? Math.floor((now - hold.start) / 1000) : 0;
+  // the timer stops on its own at the target, so the set is neither cut short nor padded by the tap on Stop
+  const holdDone = !!hold && holdTarget > 0 && holdSecs >= holdTarget;
+  useEffect(() => {
+    if (holdDone) validateSet(holdTarget);
+  }, [holdDone]); // eslint-disable-line react-hooks/exhaustive-deps -- fires once when the target is reached
 
   function startHold() {
     setHold({ start: Date.now() + 3000 });
     say(t('Trois, deux, un', 'Three, two, one'));
   }
 
-  async function validateSet() {
+  // `held`: the hold stopped by itself at the target, logged at exactly the target
+  async function validateSet(held?: number) {
     if (!current) return;
-    if (hold && holdSecs < 0) return setHold(null); // stopped during the countdown: nothing to log
-    const v = hold ? holdSecs : value;
+    if (held == null && hold && holdSecs < 0) return setHold(null); // stopped during the countdown: nothing to log
+    const v = held ?? (hold ? holdSecs : value);
     setHold(null);
     await logSet(db, id, current.item, current.setNo, v, rpe, loaded ? kg : undefined, current.target);
     const nextSlot = slots[slots.indexOf(current) + 1];
@@ -307,6 +333,15 @@ export default function Workout() {
       startRest(Date.now() + restSecs * 1000, restSecs, nextSlot.item.exercise_name);
       say(t(`Repos, ${restSecs} secondes.`, `Rest, ${restSecs} seconds.`));
     }
+  }
+
+  // how the current exercise is done today: load (weighted, band, assisted) and style
+  async function changeMod(patch: Partial<ItemMod>) {
+    if (!current) return;
+    const { resistance, load_kg, style, eccentric } = current.item;
+    await modInWorkout(db, id, current.item.id, { resistance, load_kg, style, eccentric, ...patch });
+    setLoadState(null);
+    reload();
   }
 
   async function skipExercise() {
@@ -332,7 +367,7 @@ export default function Workout() {
     if (data?.session.routine_id && hasEdits(data.edits)) {
       const keep = await choose(
         t('Garder ces changements ?', 'Keep these changes?'),
-        t('Tu as remplacé, ajouté ou allongé des exercices. Les garder dans la routine pour les prochaines séances ?', 'You replaced, added or extended exercises. Keep them in the routine for the next sessions?'),
+        t('Tu as remplacé, ajouté, allongé ou changé la façon de faire des exercices. Les garder dans la routine pour les prochaines séances ?', 'You replaced, added, extended or changed how you did exercises. Keep them in the routine for the next sessions?'),
         t('Garder', 'Keep'),
         t('Juste aujourd’hui', 'Just today'),
       );
@@ -487,7 +522,37 @@ export default function Workout() {
               />
             ) : null}
             <Button size="sm" variant="secondary" label={t('Sauter l’exercice', 'Skip exercise')} icon={<X color={colors.text} size={14} />} onPress={skipExercise} />
+            <Button size="sm" variant={showMods ? 'primary' : 'secondary'} label={`${t('Mode', 'Mode')} : ${modLabel(current.item)}`} onPress={() => setShowMods(!showMods)} />
           </Row>
+          {showMods ? (
+            <View style={{ gap: space[1] }}>
+              <Text variant="xs" color="textMuted">
+                {t('Pour cet exercice aujourd’hui ; tu pourras le garder dans la routine à la fin.', 'For this exercise today; you can keep it in the routine at the end.')}
+              </Text>
+              <Row wrap gap={1}>
+                {LOADS.map((l) => (
+                  <Chip
+                    key={l.resistance}
+                    label={l.label()}
+                    selected={current.item.resistance === l.resistance}
+                    onPress={() => changeMod({ resistance: l.resistance, load_kg: l.kg ? (current.item.load_kg || l.kg) : null })}
+                  />
+                ))}
+              </Row>
+              {current.item.unit === 'reps' ? (
+                <Row wrap gap={1}>
+                  {STYLES.map((st) => (
+                    <Chip
+                      key={st.key}
+                      label={st.label()}
+                      selected={st.style === current.item.style && st.eccentric === !!current.item.eccentric}
+                      onPress={() => changeMod({ style: st.style, eccentric: st.eccentric ? 1 : 0 })}
+                    />
+                  ))}
+                </Row>
+              ) : null}
+            </View>
+          ) : null}
           <Text color="textMuted">
             {t('Objectif', 'Target')} : {current.target} {unitLabel(current.item.unit)} ·{' '}
             {data?.format === 'pyramid' && isMainPhase(current.item.phase) && current.item.unit === 'reps'
@@ -538,14 +603,14 @@ export default function Workout() {
                   <Text variant="sm" color="textMuted">
                     {holdSecs < 0 ? t('Prépare-toi…', 'Get ready…') : t(`secondes tenues · objectif ${current.target}`, `seconds held · target ${current.target}`)}
                   </Text>
-                  <Button label={holdSecs < 0 ? t('Annuler', 'Cancel') : 'Stop'} size="lg" onPress={validateSet} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
+                  <Button label={holdSecs < 0 ? t('Annuler', 'Cancel') : 'Stop'} size="lg" onPress={() => validateSet()} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
                 </>
               ) : (
                 <>
-                  <Stepper label={t('Durée', 'Duration')} value={value} onChange={setValue} step={5} unit={t('secondes', 'seconds')} />
+                  <Stepper label={t('Durée', 'Duration')} value={value} onChange={setValue} step={1} unit={t('secondes', 'seconds')} />
                   <Row>
                     <Button label={t('Chrono', 'Timer')} variant="secondary" onPress={startHold} icon={<Play color={colors.text} size={18} />} style={{ flex: 1 }} />
-                    <Button label={t('Valider', 'Log')} onPress={validateSet} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
+                    <Button label={t('Valider', 'Log')} onPress={() => validateSet()} icon={<Check color={colors.onAccent} size={18} />} style={{ flex: 1 }} />
                   </Row>
                 </>
               )}
@@ -553,7 +618,7 @@ export default function Workout() {
           ) : (
             <>
               <Stepper label={t('Répétitions', 'Reps')} value={value} onChange={setValue} unit={t('répétitions', 'reps')} />
-              <Button label={t('Valider la série', 'Log the set')} size="lg" onPress={validateSet} icon={<Check color={colors.onAccent} size={20} />} />
+              <Button label={t('Valider la série', 'Log the set')} size="lg" onPress={() => validateSet()} icon={<Check color={colors.onAccent} size={20} />} />
             </>
           )}
           {!hold ? (

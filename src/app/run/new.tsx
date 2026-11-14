@@ -89,7 +89,7 @@ export default function NewRun() {
       <SectionTitle>{t('Course', 'Run')}</SectionTitle>
       <NumberField label={t('Distance', 'Distance')} value={km} onChange={setKm} min={0.1} max={100} step={0.5} unit="km" />
       <NumberField label={t('Durée : minutes', 'Duration: minutes')} value={minutes} onChange={setMinutes} min={0} max={600} step={1} unit="min" />
-      <NumberField label={t('Durée : secondes', 'Duration: seconds')} value={seconds} onChange={setSeconds} min={0} max={59} step={5} unit="s" />
+      <NumberField label={t('Durée : secondes', 'Duration: seconds')} value={seconds} onChange={setSeconds} min={0} max={59} step={1} unit="s" />
       {km > 0 && duration > 0 ? (
         <Card tone="accent">
           <Text weight="700">{t('Allure', 'Pace')} : {formatPace(duration / km)}</Text>

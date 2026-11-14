@@ -53,7 +53,9 @@ export type PlanEdits = {
   skipped: string[]; // plan item ids: no more sets today
   extra: Record<string, number>; // plan item id -> sets added
   clock?: number; // EMOM / AMRAP start, ms since epoch
+  mods?: Record<string, ItemMod>; // plan item id -> how it is done today (weighted, band, explosive…)
 };
+export type ItemMod = Pick<RoutineItem, 'resistance' | 'load_kg' | 'style' | 'eccentric'>;
 const NO_EDITS: PlanEdits = { added: [], replaced: {}, skipped: [], extra: {} };
 // ids of exercises added during a session: they have no routine item behind them
 const ADDED = 'w:';
@@ -69,7 +71,8 @@ async function changeEdits(db: SQLiteDatabase, sessionId: string, fn: (e: PlanEd
   await db.runAsync('update workout_sessions set plan_edits = ? where id = ?', JSON.stringify(e), sessionId);
 }
 
-export const hasEdits = (e: PlanEdits) => e.added.length > 0 || Object.keys(e.replaced).length > 0 || Object.keys(e.extra).length > 0;
+export const hasEdits = (e: PlanEdits) =>
+  e.added.length > 0 || Object.keys(e.replaced).length > 0 || Object.keys(e.extra).length > 0 || Object.keys(e.mods ?? {}).length > 0;
 
 async function planHas(db: SQLiteDatabase, sessionId: string, exerciseId: string) {
   const w = await getWorkout(db, sessionId);
@@ -104,12 +107,17 @@ export const addSetInWorkout = (db: SQLiteDatabase, sessionId: string, itemId: s
     e.extra[itemId] = Math.min(10, (e.extra[itemId] ?? 0) + 1);
   });
 
+export const modInWorkout = (db: SQLiteDatabase, sessionId: string, itemId: string, mod: ItemMod) =>
+  changeEdits(db, sessionId, (e) => {
+    e.mods = { ...e.mods, [itemId]: mod };
+  });
+
 export const startClock = (db: SQLiteDatabase, sessionId: string) =>
   changeEdits(db, sessionId, (e) => {
     e.clock = Date.now();
   });
 
-// Copies the session's changes into its routine: swaps, added exercises and extra sets. Skips are a one-off.
+// Copies the session's changes into its routine: swaps, added exercises, extra sets and how each is done. Skips are a one-off.
 export async function keepEditsInRoutine(db: SQLiteDatabase, sessionId: string) {
   const w = await db.getFirstAsync<{ routine_id: string | null }>('select routine_id from workout_sessions where id = ?', sessionId);
   if (!w?.routine_id) return;
@@ -129,10 +137,14 @@ export async function keepEditsInRoutine(db: SQLiteDatabase, sessionId: string) 
   for (const [itemId, n] of Object.entries(e.extra)) {
     if (!itemId.startsWith(ADDED)) await db.runAsync('update routine_items set sets_max = min(20, sets_max + ?) where id = ?', n, itemId);
   }
+  const applyMod = (itemId: string, m: ItemMod | undefined) =>
+    m && db.runAsync('update routine_items set resistance = ?, load_kg = ?, style = ?, eccentric = ? where id = ?', m.resistance, m.load_kg, m.style, m.eccentric, itemId);
+  for (const [itemId, m] of Object.entries(e.mods ?? {})) if (!itemId.startsWith(ADDED)) await applyMod(itemId, m);
   for (const a of e.added) {
     try {
       const id = await addItem(db, w.routine_id, a.exercise_id, a.phase);
       if (e.extra[a.id]) await db.runAsync('update routine_items set sets_max = min(20, sets_max + ?) where id = ?', e.extra[a.id], id);
+      await applyMod(id, e.mods?.[a.id]);
     } catch {
       // already in the routine
     }
@@ -186,7 +198,9 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
       if (!ex) return [];
       return [{ ...defaultItem(ex, undefined, true, a.phase), id: a.id, routine_id: session.routine_id ?? '', position: 999, exercise_name: ex.name, category: ex.category }];
     }),
-  ].sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
+  ]
+    .map((i) => (edits.mods?.[i.id] ? { ...i, ...edits.mods[i.id] } : i))
+    .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
   const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null }>(
     'select exercise_id, next_target, next_load from exercise_progress',
   );
