@@ -275,7 +275,8 @@ create table workout_sessions (
   xp_earned integer not null default 0,
   notes text,
   pain text,                         -- v5: comma list of sore areas noted after the session
-  plan_edits text                    -- v5: JSON of changes made during the session (added, replaced, skipped, extra sets)
+  plan_edits text,                   -- v5: JSON of changes made during the session (added, replaced, skipped, extra sets)
+  summary text                       -- v7: JSON of what finishing it computed (records, targets moved, unlocks)
 );
 create index ix_workout_sessions_started on workout_sessions (started_at);
 create index ix_workout_sessions_planned on workout_sessions (planned_session_id);

@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
-import { recallSummary } from '@/data/summaryCache';
-import { PAIN_AREAS, painLabel, saveSessionNotes, type PainArea } from '@/data/workouts';
+import { PAIN_AREAS, painLabel, saveSessionNotes, type PainArea, type Summary } from '@/data/workouts';
 import { space, useTheme } from '@/theme/theme';
 import { HarderOffer } from '@/ui/HarderOffer';
 import { Button, Card, Chip, Field, Row, Screen, Text } from '@/ui/primitives';
@@ -16,16 +15,16 @@ const unitText = (u: string) => (u === 'seconds' ? 's' : u === 'reps' ? t('rép.
 export default function SummaryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
-  const summary = recallSummary(id);
   const db = useDb();
   const { data } = useLoad(
     (d) =>
-      d.getFirstAsync<{ routine_name: string; started_at: string; ended_at: string | null; xp_earned: number; sets: number; notes: string | null; pain: string | null }>(
-        'select routine_name, started_at, ended_at, xp_earned, notes, pain, (select count(*) from set_logs where workout_session_id = w.id) as sets from workout_sessions w where id = ?',
+      d.getFirstAsync<{ routine_name: string; started_at: string; ended_at: string | null; xp_earned: number; sets: number; notes: string | null; pain: string | null; summary: string | null }>(
+        'select routine_name, started_at, ended_at, xp_earned, notes, pain, summary, (select count(*) from set_logs where workout_session_id = w.id) as sets from workout_sessions w where id = ?',
         id,
       ),
     [id],
   );
+  const summary = data?.summary ? (JSON.parse(data.summary) as Summary) : null;
   // notes and sore areas, typed once: null means "not edited yet, show what is saved"
   const [notes, setNotes] = useState<string | null>(null);
   const [pain, setPain] = useState<PainArea[] | null>(null);

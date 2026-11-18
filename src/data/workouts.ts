@@ -452,6 +452,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       });
     }
   });
+  await db.runAsync('update workout_sessions set summary = ? where id = ?', JSON.stringify(summary), sessionId);
   return summary;
 }
 

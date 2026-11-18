@@ -26,7 +26,6 @@ import {
 } from '@/data/workouts';
 import type { RoutineFormat } from '@/data/types';
 import { phaseLabel, SUPERSET_LABELS } from '@/data/routines';
-import { rememberSummary } from '@/data/summaryCache';
 import { radius, space, useTheme } from '@/theme/theme';
 import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
@@ -386,8 +385,7 @@ export default function Workout() {
     setBusy(true);
     try {
       stopRest();
-      const summary = await finishWorkout(db, id);
-      rememberSummary(id, summary);
+      await finishWorkout(db, id);
       Speech.stop();
       router.replace(`/summary/${id}`);
     } catch (e) {
@@ -597,11 +595,18 @@ export default function Workout() {
             <View style={{ alignItems: 'center', gap: space[3] }}>
               {hold ? (
                 <>
-                  <Text variant="timer" color={holdSecs < 0 ? 'warning' : holdSecs >= current.target ? 'success' : 'text'} live>
-                    {holdSecs < 0 ? -holdSecs : holdSecs}
-                  </Text>
+                  {/* time left, the ring filling up as the hold goes on */}
+                  <Ring
+                    value={holdSecs < 0 ? 0 : holdSecs / Math.max(1, current.target)}
+                    size={180}
+                    stroke={10}
+                    label={holdSecs < 0 ? t(`Départ dans ${-holdSecs}`, `Starting in ${-holdSecs}`) : t(`${Math.max(0, current.target - holdSecs)} secondes restantes`, `${Math.max(0, current.target - holdSecs)} seconds left`)}>
+                    <Text variant="timer" color={holdSecs < 0 ? 'warning' : 'text'} live>
+                      {holdSecs < 0 ? -holdSecs : Math.max(0, current.target - holdSecs)}
+                    </Text>
+                  </Ring>
                   <Text variant="sm" color="textMuted">
-                    {holdSecs < 0 ? t('Prépare-toi…', 'Get ready…') : t(`secondes tenues · objectif ${current.target}`, `seconds held · target ${current.target}`)}
+                    {holdSecs < 0 ? t('Prépare-toi…', 'Get ready…') : t(`secondes restantes · ${holdSecs} s tenues sur ${current.target}`, `seconds left · ${holdSecs} s held of ${current.target}`)}
                   </Text>
                   <Button label={holdSecs < 0 ? t('Annuler', 'Cancel') : 'Stop'} size="lg" onPress={() => validateSet()} icon={<Pause color={colors.onAccent} size={20} />} style={{ alignSelf: 'stretch' }} />
                 </>

@@ -4,7 +4,7 @@ import { SCHEMA_LATEST } from './schema';
 import { seedCatalog } from './seed';
 
 export const DATABASE_NAME = 'training.db';
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 // Runs once per app start, before any screen reads the database.
 // Fresh installs get the latest schema in one go; older databases run the steps they miss.
@@ -103,6 +103,10 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
         alter table runs add column weather text;
         alter table runs add column temp_c real check (temp_c between -40 and 60);
       `);
+    }
+    if (version < 7) {
+      // v7: the session summary is kept, so it can be reopened later
+      await db.execAsync('alter table workout_sessions add column summary text;');
     }
   });
 
