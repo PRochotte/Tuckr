@@ -1,17 +1,14 @@
 {
   "expo": {
-    "name": "Entraînement",
-    "slug": "training-dev",
+    "name": "Tuckr",
+    "slug": "tuckr",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "trainingdev",
+    "scheme": "tuckr",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
     "android": {
-      "package": "com.perso.entrainement",
+      "package": "com.prochotte.tuckr",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#F6F4F1",

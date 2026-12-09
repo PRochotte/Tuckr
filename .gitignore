@@ -47,3 +47,7 @@ example
 
 # C++ build folder (see plugins/withShortNativePaths.js)
 /.c
+
+# local tooling / logs
+.claude/
+*.log

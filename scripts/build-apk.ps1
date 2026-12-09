@@ -25,5 +25,5 @@ Set-Location "$work\android"
 if ($LASTEXITCODE -ne 0) { Set-Location $root; throw 'La compilation a échoué.' }
 Set-Location $root
 
-Copy-Item "$work\android\app\build\outputs\apk\release\app-release.apk" (Join-Path $root 'entrainement.apk') -Force
-Write-Host "APK prêt : $(Join-Path $root 'entrainement.apk')"
+Copy-Item "$work\android\app\build\outputs\apk\release\app-release.apk" (Join-Path $root 'tuckr.apk') -Force
+Write-Host "APK prêt : $(Join-Path $root 'tuckr.apk')"
