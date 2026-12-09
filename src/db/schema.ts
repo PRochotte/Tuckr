@@ -177,6 +177,7 @@ create table routines (
   est_minutes integer check (est_minutes > 0),
   format text not null default 'sets' check (format in ('sets','emom','amrap','pyramid')),  -- v5: how the main work is run
   format_minutes integer check (format_minutes > 0),  -- EMOM / AMRAP length
+  practice integer not null default 0,  -- v9: technique / mobility session that does not move the targets
   location_id text references locations(id) on delete set null,
   is_archived integer not null default 0,
   created_at text not null,
@@ -311,6 +312,7 @@ create table exercise_progress (
   next_target integer,
   next_load real,                    -- v3: load for the next session (weighted / assisted items)
   stall_sessions integer not null default 0,   -- v4: sessions in a row with no progress
+  next_bumped integer not null default 0,      -- v8: first sets asked one step above next_target (9/9/9 -> 10/9/9 -> 10/10/9)
   streak_success integer not null default 0,
   streak_fail integer not null default 0,
   last_done_at text,

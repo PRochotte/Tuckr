@@ -139,9 +139,16 @@ export const EXTRA_EXERCISES: Ex[] = [
   { slug: 'sprint', name: 'Sprint', cat: 'cardio', disc: 'cardio', diff: 5, unit: 'seconds', q: [5, 1, 9, 2], mu: ['quads', 'hamstrings', 'glutes'], desc: 'Course à vitesse maximale sur une courte durée.', cues: ['Bien s’échauffer avant'] },
   { slug: 'skater-jump', name: 'Sauts du patineur', cat: 'cardio', disc: 'cardio', diff: 3, q: [3, 2, 7, 4], mu: ['glutes', 'quads'], desc: 'Sauts latéraux d’une jambe sur l’autre.', cues: ['Réception sur une jambe, stable'] },
   { slug: 'burpee-pull-up', name: 'Burpee traction', cat: 'cardio', disc: 'cardio', diff: 6, q: [7, 1, 9, 2], mu: ['lats', 'chest', 'quads'], eq: ['pullup-bar'], desc: 'Un burpee suivi d’un saut jusqu’à la barre et d’une traction.', cues: ['Rythme régulier'] },
+  // ---------- v9: block 1 ----------
+  { slug: 'ring-transition-assisted', name: 'Transition assistée aux anneaux bas', cat: 'skill', disc: 'calisthenics', diff: 5, q: [6, 1, 1, 3], mu: ['lats', 'triceps', 'chest', 'forearms'], eq: ['rings'], desc: 'Anneaux bas, pieds au sol, faux grip : on tire, on passe les coudes au-dessus des anneaux en s’aidant des jambes, puis on finit en dip.', cues: ['Faux grip tenu tout du long', 'Coudes qui passent vite au-dessus des mains', 'Les jambes aident autant que nécessaire'] },
+  { slug: 'ring-support-hold', name: 'Support aux anneaux', cat: 'strength', disc: 'gymnastics', diff: 4, unit: 'seconds', q: [5, 0, 0, 5], mu: ['triceps', 'shoulders', 'chest', 'abs'], eq: ['rings'], desc: 'En appui bras tendus au-dessus des anneaux, anneaux collés au corps, on tient.', cues: ['Bras verrouillés', 'Épaules basses', 'Paumes tournées vers l’avant'] },
+  { slug: 'good-morning', name: 'Good morning au poids du corps', cat: 'strength', disc: 'calisthenics', diff: 1, q: [3, 3, 0, 1], mu: ['hamstrings', 'lower-back', 'glutes'], desc: 'Debout, mains derrière la tête, on bascule le buste vers l’avant depuis les hanches, dos plat, puis on remonte.', cues: ['Dos plat', 'Genoux légèrement fléchis', 'Hanches vers l’arrière'] },
+  { slug: 'chest-stretch', name: 'Étirement des pectoraux', cat: 'flexibility', disc: 'mobility', diff: 1, unit: 'seconds', q: [0, 6, 0, 0], mu: ['chest', 'shoulders'], eq: ['wall'], desc: 'Avant-bras contre un mur ou un encadrement de porte, coude à hauteur d’épaule, on tourne le buste à l’opposé.', cues: ['Aucune douleur à l’épaule', 'Respirer lentement'] },
 ];
 
 export const EXTRA_TREE: [string, string][] = [
+  ['ring-row', 'ring-transition-assisted'], ['ring-transition-assisted', 'ring-muscle-up'], ['ring-transition-assisted', 'muscle-up'],
+  ['ring-support-hold', 'ring-dip'], ['good-morning', 'nordic-curl'],
   // explosive push
   ['push-up', 'explosive-push-up'], ['explosive-push-up', 'clap-push-up'], ['clap-push-up', 'double-clap-push-up'], ['double-clap-push-up', 'superman-push-up'],
   ['push-up', 'hindu-push-up'], ['push-up', 'spiderman-push-up'], ['push-up', 'ring-push-up'],

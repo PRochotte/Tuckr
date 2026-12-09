@@ -63,6 +63,7 @@ export type Routine = {
   est_minutes: number | null;
   format: RoutineFormat;
   format_minutes: number | null;
+  practice?: number; // v9: 1 = technique / mobility session, the targets do not move
 };
 
 // sets: classic sets and rests. emom: one set at the top of every minute. amrap: as many rounds as

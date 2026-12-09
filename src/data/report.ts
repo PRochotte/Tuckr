@@ -126,7 +126,7 @@ export async function exportHistoryPdf(db: SQLiteDatabase) {
     return;
   }
   const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842 }); // A4
-  const file = new File(Paths.cache, `entrainement-historique-${localDate()}.pdf`);
+  const file = new File(Paths.cache, `tuckr-history-${localDate()}.pdf`);
   if (file.exists) file.delete();
   await new File(uri).move(file);
   await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: tr('Enregistrer l’historique', 'Save the history') });

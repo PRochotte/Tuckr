@@ -37,3 +37,19 @@ export function speak(msg: string) {
   duck(true);
   Speech.speak(msg, { language: speechLang(), onDone: release, onStopped: release, onError: release });
 }
+
+// Short sounds for the timers: a beep every 10 s of a hold, a gong when a hold or a rest is over.
+const cueSources = { beep: require('../assets/sounds/beep.wav'), gong: require('../assets/sounds/gong.wav') };
+const cuePlayers: Partial<Record<keyof typeof cueSources, AudioPlayer>> = {};
+
+export function cue(kind: keyof typeof cueSources) {
+  if (Platform.OS === 'web') return;
+  try {
+    if (!player) setAudioModeAsync({ interruptionMode: 'duckOthers', playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {});
+    const p = (cuePlayers[kind] ??= createAudioPlayer(cueSources[kind]));
+    // a finished player stays at its end: rewind before replaying
+    p.seekTo(0).catch(() => {}).then(() => p.play());
+  } catch {
+    // a missing sound must not break the timer
+  }
+}

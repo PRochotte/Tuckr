@@ -1,10 +1,11 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { SCHEMA_LATEST } from './schema';
+import { seedBlock1 } from './block1';
 import { seedCatalog } from './seed';
 
 export const DATABASE_NAME = 'training.db';
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 9;
 
 // Runs once per app start, before any screen reads the database.
 // Fresh installs get the latest schema in one go; older databases run the steps they miss.
@@ -27,6 +28,7 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
         t,
         t,
       );
+      await seedBlock1(db);
       return;
     }
     if (version < 2) {
@@ -107,6 +109,22 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
     if (version < 7) {
       // v7: the session summary is kept, so it can be reopened later
       await db.execAsync('alter table workout_sessions add column summary text;');
+    }
+    if (version < 8) {
+      // v8: reps go up one set at a time (9/9/9 -> 10/9/9 -> 10/10/9 -> 10/10/10)
+      await db.execAsync('alter table exercise_progress add column next_bumped integer not null default 0;');
+    }
+    if (version < 9) {
+      // v9: practice routines (technique, mobility) leave the targets alone; the four routines of block 1
+      await db.execAsync('alter table routines add column practice integer not null default 0;');
+      await seedCatalog(db);
+      await seedBlock1(db);
+      // dips now start weighted (+5 kg, 3x8) and leans on parallettes from 15 s: their targets start there,
+      // past sessions and records stay as they are
+      await db.execAsync(`
+        update exercise_progress set next_target = 8, next_bumped = 0, streak_success = 0, streak_fail = 0 where exercise_id = 'ex.dip' and next_target > 8;
+        update exercise_progress set next_target = 15, next_bumped = 0, streak_success = 0, streak_fail = 0 where exercise_id = 'ex.planche-lean' and next_target > 15;
+      `);
     }
   });
 

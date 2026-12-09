@@ -72,7 +72,7 @@ export default function ExerciseDetail() {
           {progress ? (
             <Text color="textMuted">
               {t('Maîtrise', 'Mastery')} {progress.mastery}/5
-              {progress.next_target ? ` · ${t('prochain objectif', 'next target')} ${progress.next_target} ${e.default_unit === 'seconds' ? 's' : t('rép.', 'reps')}` : ''}
+              {progress.next_target ? ` · ${t('prochain objectif', 'next target')} ${progress.next_target} ${e.default_unit === 'seconds' ? 's' : t('rép.', 'reps')}${progress.next_bumped > 0 ? (progress.next_bumped === 1 ? t(', +1 cran sur la 1re série', ', +1 step on set 1') : t(`, +1 cran sur les ${progress.next_bumped} premières séries`, `, +1 step on the first ${progress.next_bumped} sets`)) : ''}` : ''}
             </Text>
           ) : null}
           {record != null ? <Text color="textMuted">

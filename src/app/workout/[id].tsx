@@ -23,6 +23,8 @@ import {
   skipInWorkout,
   startClock,
   type PlanItem,
+  setTarget,
+  targetsLabel,
 } from '@/data/workouts';
 import type { RoutineFormat } from '@/data/types';
 import { phaseLabel, SUPERSET_LABELS } from '@/data/routines';
@@ -31,7 +33,7 @@ import { ExerciseFigure } from '@/ui/ExerciseFigure';
 import { Button, Card, Chip, IconButton, NumberField, ProgressBar, Ring, Row, Screen, Stepper, Text } from '@/ui/primitives';
 import { formatDay, localDate } from '@/data/util';
 import { t } from '@/i18n';
-import { speak } from '@/voice';
+import { cue, speak } from '@/voice';
 import { cancelNotification, scheduleRestEnd } from '@/notify';
 
 // target: reps or seconds asked for this set (a pyramid changes it set by set); minute: EMOM minute; round: AMRAP round
@@ -50,7 +52,7 @@ function setSlots(list: Indexed[]): Slot[] {
     const run = list.slice(a, b);
     if (run.length === 1) {
       const { item, i } = run[0];
-      for (let s = 1; s <= item.sets_max; s++) out.push({ item, itemIndex: i, setNo: s, restAfter: item.rest_seconds, superset: null, target: item.next_target });
+      for (let s = 1; s <= item.sets_max; s++) out.push({ item, itemIndex: i, setNo: s, restAfter: item.rest_seconds, superset: null, target: setTarget(item, s) });
     } else {
       const rounds = Math.max(...run.map((r) => r.item.sets_max));
       const label = SUPERSET_LABELS[g!] ?? String(g);
@@ -58,7 +60,7 @@ function setSlots(list: Indexed[]): Slot[] {
         const inRound = run.filter(({ item }) => item.sets_max >= s);
         inRound.forEach(({ item, i }, idx) => {
           const last = idx === inRound.length - 1;
-          out.push({ item, itemIndex: i, setNo: s, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: label, target: item.next_target });
+          out.push({ item, itemIndex: i, setNo: s, restAfter: last ? item.rest_seconds : (item.inner_rest_seconds ?? 0), superset: label, target: setTarget(item, s) });
         });
       }
     }
@@ -250,6 +252,7 @@ export default function Workout() {
     let goSaid = false;
     let targetSaid = false;
     let endSaid = false;
+    let lastBeep = 0;
     const timer = setInterval(() => {
       const n = Date.now();
       setNow(n);
@@ -261,8 +264,13 @@ export default function Workout() {
           if (Platform.OS !== 'web') Vibration.vibrate(200);
           say('Go');
         }
+        if (s > 0 && s % 10 === 0 && s < holdTarget && s !== lastBeep) {
+          lastBeep = s;
+          cue('beep');
+        }
         if (s >= holdTarget && holdTarget > 0 && !targetSaid) {
           targetSaid = true;
+          cue('gong');
           if (Platform.OS !== 'web') Vibration.vibrate([0, 200, 100, 200]);
           say(t('Objectif atteint', 'Target reached'));
         }
@@ -281,6 +289,7 @@ export default function Workout() {
       if (left <= 0) {
         setRest(null);
         restNote.current = null;
+        cue('gong');
         if (Platform.OS !== 'web') Vibration.vibrate([0, 400, 200, 400]);
         if (nextName) say(t(`C’est reparti. ${nextName}.`, `Let’s go. ${nextName}.`));
       }
@@ -686,7 +695,7 @@ export default function Workout() {
                 {it.exercise_name}
               </Text>
               <Text variant="sm" color={!amrapMain && n >= planned ? 'success' : 'textMuted'}>
-                {amrapMain ? n : `${n}/${planned}`} × {format === 'pyramid' && isMainPhase(it.phase) && it.unit === 'reps' ? `1→${it.next_target}→1` : it.next_target} {unitLabel(it.unit)}
+                {amrapMain ? n : `${n}/${planned}`} × {format === 'pyramid' && isMainPhase(it.phase) && it.unit === 'reps' ? `1→${it.next_target}→1` : format === 'sets' || !isMainPhase(it.phase) ? targetsLabel(it, planned) : it.next_target} {unitLabel(it.unit)}
                 {loadLabel(it) ? ` · ${loadLabel(it)}` : ''}
               </Text>
             </View>

@@ -7,7 +7,31 @@ import type { Exercise, Phase, RoutineFormat, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
 
-export type PlanItem = RoutineItem & { exercise_name: string; next_target: number };
+// next_target: the lowest target of the sets. next_bumped: how many of the first sets ask one step more
+// (9/9/9 -> 10/9/9 -> 10/10/9 -> 10/10/10). bump_sets: sets in the routine, the count that completes a step.
+export type PlanItem = RoutineItem & { exercise_name: string; next_target: number; next_bumped: number; bump_sets: number };
+
+export const targetStep = (unit: 'reps' | 'seconds') => (unit === 'seconds' ? 5 : 1);
+
+// Restart point after a session short of its targets: what was actually done, spread evenly over the sets
+// (10/8/6 -> 8/8/8, 10/10/9 -> 10/10/9). The remainder goes to the first sets, only when the step is 1.
+export function restartFrom(values: number[], step: number, maxBumps: number) {
+  const total = values.reduce((a, b) => a + b, 0);
+  const target = Math.max(1, Math.floor(total / values.length));
+  const bumps = step === 1 ? Math.max(0, Math.min(maxBumps, total - target * values.length)) : 0;
+  return { target, bumps };
+}
+
+// Target of one set (1-based) in classic sets: the first `next_bumped` sets ask one step more.
+export function setTarget(item: Pick<PlanItem, 'unit' | 'next_target' | 'next_bumped'>, setNo: number) {
+  return item.next_target + (setNo <= (item.next_bumped ?? 0) ? targetStep(item.unit) : 0);
+}
+
+// "10/10/9" when the sets differ, "10" when they are all the same
+export function targetsLabel(item: Pick<PlanItem, 'unit' | 'next_target' | 'next_bumped'>, sets: number) {
+  if (!item.next_bumped || sets < 2) return String(item.next_target);
+  return Array.from({ length: sets }, (_, k) => setTarget(item, k + 1)).join('/');
+}
 // load_kg: added weight (> 0) or assistance (< 0) actually used for the set
 export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null; load_kg: number | null };
 
@@ -201,10 +225,11 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   ]
     .map((i) => (edits.mods?.[i.id] ? { ...i, ...edits.mods[i.id] } : i))
     .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
-  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null }>(
-    'select exercise_id, next_target, next_load from exercise_progress',
+  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null; next_bumped: number | null }>(
+    'select exercise_id, next_target, next_load, next_bumped from exercise_progress',
   );
   const next = new Map(progress.map((p) => [p.exercise_id, p.next_target]));
+  const bumped = new Map(progress.map((p) => [p.exercise_id, p.next_bumped ?? 0]));
   const nextLoad = new Map(progress.map((p) => [p.exercise_id, p.next_load]));
   // deload week of the program this session belongs to: half the sets, same targets
   const ctx = await db.getFirstAsync<{ start_date: string | null; deload_every_weeks: number | null; scheduled_on: string }>(
@@ -234,21 +259,33 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
     // weighted or assisted items start from the load the progression reached last time
     const loaded = i.resistance === 'weight' || i.resistance === 'counterweight';
     const load = loaded ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
+    // a missed session can bring the target under the range (see restartFrom)
+    let target = clamp(next.get(i.exercise_id) ?? i.target_min, 1, i.target_max);
+    let raised = format === 'sets' ? (bumped.get(i.exercise_id) ?? 0) : 0;
+    // every set already raised (fewer sets in the routine, or a single set): the whole target moves up
+    if (raised > 0 && raised >= i.sets_max) {
+      target = Math.min(i.target_max, target + targetStep(i.unit));
+      raised = 0;
+    }
+    // set-by-set steps only in classic sets, below the top of the range
+    const bumpable = format === 'sets' && target < i.target_max;
     return [{
       ...i,
       load_kg: load,
       sets_max: sets,
       sets_min: format === 'emom' && isMainPhase(i.phase) ? sets : Math.min(i.sets_min, sets),
-      next_target: clamp(next.get(i.exercise_id) ?? i.target_min, i.target_min, i.target_max),
+      next_target: target,
+      next_bumped: bumpable ? raised : 0,
+      bump_sets: i.sets_max,
     }];
   });
-  return { session, plan, sets: logs, deload, week, format, minutes, edits };
+  return { session, plan, sets: logs, deload, week, format, minutes, edits, practice: !!routine?.practice };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // `loadKg`: the load actually used for this set, when the user changed it in the player
-export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null, loadKg?: number | null, target = item.next_target) {
+export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanItem, setNo: number, value: number, rpe: number | null = null, loadKg?: number | null, target = setTarget(item, setNo)) {
   const kg = loadKg ?? item.load_kg;
   const load = item.resistance === 'weight' ? kg : item.resistance === 'counterweight' && kg != null ? -kg : null;
   await db.runAsync(
@@ -263,7 +300,8 @@ export type Summary = {
   xp: number;
   sets: number;
   prs: { name: string; value: number; unit: string }[];
-  progressed: { name: string; from: number; to: number; unit: string }[];
+  // from / to: a number, or the targets set by set ("10/9/9") when the reps go up one set at a time
+  progressed: { name: string; from: number | string; to: number | string; unit: string }[];
   // at the top of the range once: one more successful session moves it on
   atTop: { name: string; target: number; unit: string; weighted: boolean }[];
   // mastered at the top of its range: the summary offers a harder variation (or a higher range)
@@ -291,14 +329,22 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       if (values.length === 0) continue;
       // warm-up and cool-down sets prepare or relax: they move no target and set no record
       if (item.phase === 'warmup' || item.phase === 'cooldown') continue;
+      // practice session (technique, mobility): the targets stay where the main sessions left them
+      if (data.practice) {
+        await db.runAsync('update exercise_progress set last_done_at = ?, updated_at = ? where exercise_id = ?', t, t, item.exercise_id);
+        continue;
+      }
 
       // ---- progression: rep-range rule (architecture.md)
       const p = await db.getFirstAsync<{ next_target: number | null; streak_success: number; streak_fail: number; mastery: number; stall_sessions: number }>(
         'select next_target, streak_success, streak_fail, mastery, stall_sessions from exercise_progress where exercise_id = ?',
         item.exercise_id,
       );
-      const step = item.unit === 'seconds' ? 5 : 1;
+      const step = targetStep(item.unit);
+      // classic sets go up one set at a time; the other formats keep one target for every set
+      const perSet = data.format === 'sets' || !isMainPhase(item.phase);
       let next = item.next_target;
+      let bumps = item.next_bumped;
       let success = p?.streak_success ?? 0;
       let fail = p?.streak_fail ?? 0;
       // AMRAP rounds have no per-set target to beat (records only); a pyramid succeeds when the whole ladder is done
@@ -308,9 +354,9 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
           ? false
           : data.format === 'pyramid' && isMainPhase(item.phase)
             ? values.length >= pyramidLadder(item).length && easyEnough
-            : values.length >= item.sets_min && values.every((v) => v >= item.next_target) && easyEnough;
-      // pyramid and AMRAP sets are meant to be under the range: they never count as a miss
-      const missed = (data.format === 'pyramid' || data.format === 'amrap') && isMainPhase(item.phase) ? false : values.some((v) => v < item.target_min);
+            : values.length >= item.sets_min && logged.every((s) => s.value >= (perSet ? setTarget(item, s.set_no) : item.next_target)) && easyEnough;
+      // pyramid and AMRAP sets are meant to be under the targets: they never count as a miss
+      const graded = !((data.format === 'pyramid' || data.format === 'amrap') && isMainPhase(item.phase));
       let mastered = false;
       let loadStepped = false;
       // weighted / assisted: the load actually used (heaviest added weight, lightest assistance)
@@ -329,7 +375,12 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       if (hit) {
         fail = 0;
         if (next < item.target_max) {
-          next = Math.min(item.target_max, next + step);
+          // one more set at the next step; once every set is there, the whole target moves up (9/9/9 -> 10/9/9 -> 10/10/9 -> 10/10/10)
+          if (perSet && bumps + 1 < item.bump_sets) bumps += 1;
+          else {
+            next = Math.min(item.target_max, next + step);
+            bumps = 0;
+          }
           success = 0;
         } else {
           success += 1;
@@ -339,33 +390,46 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
             const before = usedLoad;
             usedLoad = weighted ? before + 2.5 : Math.max(0, before - 2.5);
             next = item.target_min;
+            bumps = 0;
             success = 0;
             summary.progressed.push({ name: item.exercise_name, from: before, to: usedLoad, unit: weighted ? 'kg' : tr('kg d’aide', 'kg of assistance') });
             loadStepped = true;
           } else if (success >= 2) mastered = true;
         }
-      } else if (missed) {
-        success = 0;
-        fail += 1;
-        if (fail >= 2) {
-          next = Math.max(item.target_min, next - step);
+      } else if (graded) {
+        // short of the targets: next time starts from what was actually done, then climbs set by set again
+        const planned = logged.reduce((a, s) => a + (perSet ? setTarget(item, s.set_no) : item.next_target), 0);
+        const restart = restartFrom(values, step, perSet ? item.bump_sets - 1 : 0);
+        if (restart.target * values.length + restart.bumps * step < planned) {
+          next = restart.target;
+          bumps = restart.bumps;
+          success = 0;
           fail = 0;
         }
       }
       const span = Math.max(1, item.target_max - item.target_min);
-      const mastery = mastered ? 5 : Math.min(4, Math.round((4 * (next - item.target_min)) / span));
+      const mastery = mastered ? 5 : Math.max(0, Math.min(4, Math.round((4 * (next - item.target_min)) / span)));
       await db.runAsync(
-        `insert into exercise_progress (exercise_id, mastery, is_mastered, next_sets, next_target, next_load, streak_success, streak_fail, last_done_at, updated_at)
-         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into exercise_progress (exercise_id, mastery, is_mastered, next_sets, next_target, next_bumped, next_load, streak_success, streak_fail, last_done_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict(exercise_id) do update set mastery = excluded.mastery, is_mastered = max(is_mastered, excluded.is_mastered),
-           next_target = excluded.next_target, next_load = coalesce(excluded.next_load, next_load), streak_success = excluded.streak_success,
+           next_target = excluded.next_target, next_bumped = excluded.next_bumped, next_load = coalesce(excluded.next_load, next_load), streak_success = excluded.streak_success,
            streak_fail = excluded.streak_fail, last_done_at = excluded.last_done_at, updated_at = excluded.updated_at`,
-        item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, usedLoad, success, fail, t, t,
+        item.exercise_id, mastery, mastered ? 1 : 0, item.sets_max, next, bumps, usedLoad, success, fail, t, t,
       );
+      const targetMoved = next !== item.next_target || bumps !== item.next_bumped;
       if (hit && success === 1 && !loadStepped && !mastered) {
         summary.atTop.push({ name: item.exercise_name, target: next, unit: item.unit, weighted: (weighted || assisted) && usedLoad != null && usedLoad > 0 });
       }
-      if (!loadStepped && next !== item.next_target) summary.progressed.push({ name: item.exercise_name, from: item.next_target, to: next, unit: item.unit });
+      if (!loadStepped && targetMoved) {
+        const sets = item.bump_sets;
+        const shown = (target: number, b: number) => (perSet && sets > 1 && (b > 0 || item.next_bumped > 0) ? targetsLabel({ unit: item.unit, next_target: target, next_bumped: b }, sets) : target);
+        const from = shown(item.next_target, item.next_bumped);
+        let to = shown(next, bumps);
+        // 10/10/9 -> 10/10/10 reads better than 10/10/9 -> 10
+        if (typeof from === 'string' && typeof to === 'number') to = Array(sets).fill(to).join('/');
+        summary.progressed.push({ name: item.exercise_name, from, to, unit: item.unit });
+      }
       // offered again every session at the top until the user switches or declines (declining raises the range)
       if (mastered && !summary.mastered.some((m) => m.exerciseId === item.exercise_id)) {
         const harder = await db.getFirstAsync<{ id: string; name: string }>(
@@ -395,7 +459,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       }
 
       // ---- stagnation: no higher target, load, record or top-of-range session for STALL_AFTER sessions
-      const moved = next !== item.next_target || loadStepped || mastered || record || (hit && success > 0);
+      const moved = targetMoved || loadStepped || mastered || record || (hit && success > 0);
       const stall = moved ? 0 : (p?.stall_sessions ?? 0) + 1;
       await db.runAsync('update exercise_progress set stall_sessions = ? where exercise_id = ?', stall, item.exercise_id);
       if (stall >= STALL_AFTER && stall % STALL_AFTER === 0) {
@@ -470,7 +534,7 @@ export async function easeStalled(db: SQLiteDatabase, exerciseId: string) {
   await db.runAsync(
     `update exercise_progress set next_target = max(?, coalesce(next_target, ?) - ?),
        next_load = case when next_load > 0 then round(next_load * 0.9 / 2.5) * 2.5 when next_load < 0 then next_load else next_load end,
-       stall_sessions = 0, streak_success = 0, streak_fail = 0, updated_at = ? where exercise_id = ?`,
+       next_bumped = 0, stall_sessions = 0, streak_success = 0, streak_fail = 0, updated_at = ? where exercise_id = ?`,
     floor, floor, 2 * step, nowIso(), exerciseId,
   );
   await db.runAsync("update coach_messages set status = 'read' where rule like ? and status = 'new'", `stall:${exerciseId}:%`);

@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, Footprints, Plus } from 'lucide-react-native';
+import { ChevronRight, Footprints, Plus, Upload } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 
 import { useDb, useLoad } from '@/data/hooks';
+import { importProgram, pickProgramFile, previewProgram } from '@/data/importProgram';
 import { listJourneys } from '@/data/programs';
 import { listRoutines, newRoutine } from '@/data/routines';
 import { nextRun } from '@/data/runs';
@@ -17,6 +18,16 @@ const STATUS = (s: string) =>
 const SOURCE = (s: string) =>
   ({ generated: t('Généré par le coach', 'Built by the coach'), custom: t('Personnalisé', 'Custom'), imported: t('Importé', 'Imported'), builtin: t('Modèle', 'Template') })[s] ?? '';
 
+function ask(title: string, body: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(window.confirm(`${title}\n\n${body}`));
+  return new Promise((resolve) =>
+    Alert.alert(title, body, [
+      { text: t('Annuler', 'Cancel'), style: 'cancel', onPress: () => resolve(false) },
+      { text: t('Importer', 'Import'), onPress: () => resolve(true) },
+    ]),
+  );
+}
+
 export default function Plans() {
   const db = useDb();
   const { colors, scheme } = useTheme();
@@ -25,8 +36,24 @@ export default function Plans() {
   const [picked, setPicked] = useState<{ at?: string; tab: 'programs' | 'routines' } | null>(null);
   const tab = picked && picked.at === at ? picked.tab : asked === 'routines' ? 'routines' : 'programs';
   const setTab = (v: 'programs' | 'routines') => setPicked({ at, tab: v });
-  const { data: programs } = useLoad(listJourneys);
-  const { data: routines } = useLoad(listRoutines);
+  const { data: programs, reload: reloadPrograms } = useLoad(listJourneys);
+  const { data: routines, reload: reloadRoutines } = useLoad(listRoutines);
+  const [importing, setImporting] = useState(false);
+  async function importFile() {
+    setImporting(true);
+    try {
+      const file = await pickProgramFile();
+      if (!file || !(await ask(file.nom, await previewProgram(db, file)))) return;
+      const id = await importProgram(db, file);
+      reloadPrograms();
+      reloadRoutines();
+      router.push(`/program/${id}`);
+    } catch (e) {
+      Alert.alert(t('Import impossible', 'Import failed'), (e as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  }
   const { data: run } = useLoad((d) => nextRun(d));
   const active = (programs ?? []).filter((p) => p.status === 'active');
   const others = (programs ?? []).filter((p) => p.status !== 'active');
@@ -38,7 +65,18 @@ export default function Plans() {
           {t('Plans', 'Plans')}
         </Text>
         {tab === 'programs' ? (
-          <Button label={t('Programme', 'Program')} size="sm" onPress={() => router.push('/program/new')} icon={<Plus color={colors.onAccent} size={18} />} />
+          <Row gap={2}>
+            <Button
+              label={t('Importer', 'Import')}
+              size="sm"
+              variant="secondary"
+              loading={importing}
+              onPress={importFile}
+              accessibilityHint={t('Importe un programme depuis un fichier JSON', 'Imports a program from a JSON file')}
+              icon={<Upload color={colors.text} size={18} />}
+            />
+            <Button label={t('Programme', 'Program')} size="sm" onPress={() => router.push('/program/new')} icon={<Plus color={colors.onAccent} size={18} />} />
+          </Row>
         ) : (
           <Button
             label={t('Routine', 'Routine')}

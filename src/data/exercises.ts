@@ -59,8 +59,8 @@ export async function getExercise(db: SQLiteDatabase, id: string) {
     'select e.* from exercise_progressions p join exercises e on e.id = p.harder_id where p.easier_id = ? order by e.difficulty',
     id,
   );
-  const progress = await db.getFirstAsync<{ mastery: number; next_target: number | null; is_mastered: number }>(
-    'select mastery, next_target, is_mastered from exercise_progress where exercise_id = ?',
+  const progress = await db.getFirstAsync<{ mastery: number; next_target: number | null; next_bumped: number; is_mastered: number }>(
+    'select mastery, next_target, next_bumped, is_mastered from exercise_progress where exercise_id = ?',
     id,
   );
   const record = await db.getFirstAsync<{ value: number | null }>('select max(value) as value from personal_records where exercise_id = ?', id);

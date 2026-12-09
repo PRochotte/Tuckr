@@ -191,6 +191,11 @@ export const EXERCISES_EN: Record<string, [string, string, string[]]> = {
   sprint: ['Sprint', 'Run at top speed for a short time.', ['Warm up well first']],
   'skater-jump': ['Skater jumps', 'Side jumps from one leg to the other.', ['Land on one leg, stable']],
   'burpee-pull-up': ['Burpee pull-up', 'A burpee followed by a jump to the bar and a pull-up.', ['Steady rhythm']],
+  // ---- block 1
+  'ring-transition-assisted': ['Assisted low-ring transition', 'Low rings, feet on the floor, false grip: pull, get the elbows over the rings with help from the legs, then finish with a dip.', ['Keep the false grip', 'Elbows over the hands fast', 'Legs help as much as needed']],
+  'ring-support-hold': ['Ring support hold', 'Straight arms above the rings, rings close to the body, and hold.', ['Locked arms', 'Shoulders down', 'Palms turned forward']],
+  'good-morning': ['Bodyweight good morning', 'Standing, hands behind the head, hinge the torso forward from the hips with a flat back, then come back up.', ['Flat back', 'Knees slightly bent', 'Hips back']],
+  'chest-stretch': ['Chest stretch', 'Forearm against a wall or door frame, elbow at shoulder height, turn the torso away.', ['No shoulder pain', 'Breathe slowly']],
 };
 
 export const MUSCLES_EN: Record<string, string> = {

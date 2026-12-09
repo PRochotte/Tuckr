@@ -76,7 +76,7 @@ async function deliver(name: string, content: string, mime: string) {
 
 export async function exportJson(db: SQLiteDatabase) {
   const data = await buildBackup(db);
-  const name = `entrainement-sauvegarde-${localDate()}.json`;
+  const name = `tuckr-backup-${localDate()}.json`;
   await deliver(name, JSON.stringify(data, null, 1), 'application/json');
   await db.runAsync("insert into backup_log (id, kind, file_name, schema_version, created_at) values (?, 'export_json', ?, ?, ?)", uuid(), name, SCHEMA_VERSION, nowIso());
   return name;
@@ -96,7 +96,7 @@ export async function exportCsv(db: SQLiteDatabase) {
   );
   const header = ['date', 'seance', 'exercice', 'serie', 'valeur', 'unite', 'objectif', 'charge_kg', 'rpe'];
   const body = [header.join(','), ...rows.map((r) => header.map((h) => csvCell(r[h])).join(','))].join('\n');
-  const name = `entrainement-historique-${localDate()}.csv`;
+  const name = `tuckr-history-${localDate()}.csv`;
   await deliver(name, body, 'text/csv');
   await db.runAsync("insert into backup_log (id, kind, file_name, schema_version, created_at) values (?, 'export_csv', ?, ?, ?)", uuid(), name, SCHEMA_VERSION, nowIso());
   return name;
