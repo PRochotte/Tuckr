@@ -1,56 +1,137 @@
-# Welcome to your Expo app 👋
+<p align="center">
+  <img src="docs/media/icon.png" width="96" alt="Tuckr icon" />
+</p>
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+<h1 align="center">Tuckr</h1>
 
-## Get started
+<p align="center"><b>A calisthenics & running tracker that adapts to you — built because every other app was ugly.</b></p>
 
-1. Install dependencies
+<p align="center">
+  <a href="https://github.com/PRochotte/Tuckr/actions/workflows/build.yml"><img alt="Build" src="https://github.com/PRochotte/Tuckr/actions/workflows/build.yml/badge.svg" /></a>
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-React%20Native-3178C6?logo=typescript&logoColor=white" />
+  <img alt="Min Android" src="https://img.shields.io/badge/Android-7.0%2B-informational" />
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue" /></a>
+  <a href="https://github.com/PRochotte/Tuckr/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/PRochotte/Tuckr" /></a>
+</p>
 
-   ```bash
-   npm install
-   ```
+<p align="center"><img src="docs/media/demo.gif" width="260" alt="Demo" /></p>
 
-2. Start the app
+## Why
 
-   ```bash
-   npx expo start
-   ```
+I used to track everything in a spreadsheet. The apps I tried either ignored circuits, forgot that I had just taken two weeks off, or simply looked bad. Tuckr is the app I wanted: it knows how my session is built, lets me change it on the fly, and picks my next targets from what I actually did. Everything stays on the phone.
 
-In the output, you'll find options to open the app in a
+## Features
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+**Training**
+- Sessions split into phases: warm-up, skill, strength, cool-down
+- Circuits, supersets, EMOM, AMRAP and pyramids
+- Validate a set, rest timer starts, next exercise; add, replace or skip exercises mid-session
+- Hold timers with a countdown ring, audio and voice cues
+- Several programs at once, each on its own weekdays; import a program from a JSON file
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+**Progression**
+- Automatic targets: 9/9/9 → 10/9/9 → 10/10/9 → 10/10/10, in reps or seconds
+- Missed targets restart from what you really did, not from where you "should" be
+- Stall detection, with a "lighter session" offer from the coach
+- Rule-based mini coach: level quiz, tiers per track, monthly test
+- Skill trees from easy to hard variations, with a harder-variation offer
 
-## Get a fresh project
+**Running**
+- Run log with pace, effort (RPE) and the weather (Open-Meteo, opt-in)
+- Strava import from the official data export
+- Adaptive two-days-a-week plan (see below)
 
-When you're ready, run:
+**Stats & export**
+- Weekly volume, streaks, muscle load, per-exercise progress charts
+- Export to JSON, CSV and PDF; automatic backups to a folder you choose
+- 100 % local: no account, no server
 
-```bash
-npm run reset-project
+## Screenshots
+
+| Session | Skill tree | Running | Stats |
+|---|---|---|---|
+| <img src="docs/media/screen-workout.png" width="180" /> | <img src="docs/media/screen-progress.png" width="180" /> | <img src="docs/media/screen-running.png" width="180" /> | <img src="docs/media/screen-stats.png" width="180" /> |
+
+## How it works
+
+### Progression
+
+Each exercise stores the lowest target of its sets and how many sets are one step higher. Each finished session moves it one step forward; a session that falls short restarts from the work actually done, spread evenly over the sets.
+
+```mermaid
+flowchart LR
+  A[Session finished] --> B{All targets met?}
+  B -- yes --> C[Next step: one more rep or +5 s on the first set]
+  B -- no --> D[Restart from what was done, spread over the sets]
+  C --> E{Stalled several sessions?}
+  D --> E
+  E -- yes --> F[Coach offers a lighter session: 2 steps down, load -10 %]
+  E -- no --> G[Next targets saved]
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The logic lives in [`src/data/workouts.ts`](src/data/workouts.ts) (`restartFrom`, `setTarget`, `easeStalled`).
 
-### Other setup steps
+### Adaptive running plan
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Two days a week: the last one is the long run, the other one alternates intervals and tempo. Nothing is pre-computed: each planned run is derived from the runs you really logged, so a skipped session simply doesn't move the plan forward.
 
-## Learn more
+- Long run: about +10 % a week, held when the last one felt very hard (RPE 9+), every 4th is a recovery run at 80 %
+- Intervals: one more repeat per session (6 → 10 × 1 min, then 6 → 10 × 90 s)
+- Tempo: +3 min per session (15 → 30 min)
 
-To learn more about developing your project with Expo, look at the following resources:
+See [`src/data/runs.ts`](src/data/runs.ts) (`planRun`).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Tech stack & architecture
 
-## Join the community
+- **Expo SDK 58 / React Native 0.88, TypeScript**: one codebase, Android build without a Mac
+- **expo-router**: file-based routes in `src/app`
+- **expo-sqlite** with versioned migrations (`src/db`): fast local queries, data stays on the device
+- **expo-print / expo-sharing**: PDF export and file sharing without a backend
+- **Rule-based coach, no AI service**: works offline and is predictable
 
-Join our community of developers creating universal apps.
+```
+src/
+  app/     screens (tabs, workout, run, tree, program...)
+  coach/   level quiz and coach rules
+  data/    progression, runs, stats, backup, import (pure logic + SQL)
+  db/      schema, migrations, exercise catalogue
+  ui/      shared components, charts, exercise figures
+  theme/   design tokens (generated by scripts/gen_tokens.py)
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Install
+
+**From a release:** download the APK from [Releases](https://github.com/PRochotte/Tuckr/releases/latest) and open it on your Android phone (allow installs from this source).
+
+**From source:**
+
+```bash
+git clone https://github.com/PRochotte/Tuckr.git
+cd Tuckr
+npm install
+npx expo start            # dev server (Expo Go)
+npx expo prebuild -p android && cd android && ./gradlew assembleDebug   # debug APK
+```
+
+On Windows, `npm run apk` builds a release APK locally (Java 17 and the Android SDK required).
+
+## Roadmap
+
+- Let users build their own skill trees
+- Resume gently after a long break (reduce targets based on days since the last session)
+- Running goal (e.g. a 10 km target) feeding the plan
+- Unit tests for the progression and planning logic
+
+## Author
+
+Pierre César — [prochotte.github.io](https://prochotte.github.io)
+
+<details>
+<summary>Résumé en français</summary>
+
+**Tuckr** est une app Android de suivi de calisthénie et de course à pied, 100 % locale. Elle gère des séances en phases (échauffement, skill, force, retour au calme) avec circuits, EMOM et AMRAP, un minuteur de repos, et ajuste automatiquement les objectifs de reps ou de secondes à partir de ce que tu as réellement fait. Elle propose un mini coach à règles, des arbres de progression, un plan de course adaptatif sur deux séances par semaine, des statistiques, et des exports JSON, CSV et PDF. Aucune connexion ni compte n'est nécessaire.
+
+Installation : télécharge l'APK dans les [Releases](https://github.com/PRochotte/Tuckr/releases/latest).
+
+</details>
