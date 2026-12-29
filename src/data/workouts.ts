@@ -3,28 +3,30 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 import { evaluateAfterWorkout, addMessage, type Unlock } from '@/coach/engine';
 import { defaultItem, getRoutineWithItems } from './programs';
 import { addItem, newRoutine } from './routines';
-import type { Exercise, Phase, RoutineFormat, RoutineItem } from './types';
+import type { Exercise, Phase, Place, RoutineFormat, RoutineItem } from './types';
 import { addDays, daysBetween, localDate, nowIso, uuid, weekday } from './util';
 import { t as tr } from '@/i18n';
 
-// next_target: the lowest target of the sets. next_bumped: how many of the first sets ask one step more
-// (9/9/9 -> 10/9/9 -> 10/10/9 -> 10/10/10). bump_sets: sets in the routine, the count that completes a step.
-export type PlanItem = RoutineItem & { exercise_name: string; next_target: number; next_bumped: number; bump_sets: number };
+// next_target: the lowest target of the sets. next_bumped: how many of the first sets ask one more, after a
+// session short of its targets (10/10/9). bump_sets: sets in the routine.
+// fresh: first time in a program imported since the exercise was last trained, so it starts where the program says.
+export type PlanItem = RoutineItem & { exercise_name: string; next_target: number; next_bumped: number; bump_sets: number; fresh: boolean };
 
-export const targetStep = (unit: 'reps' | 'seconds') => (unit === 'seconds' ? 5 : 1);
+// A target (or a load) goes up after this many clean sessions in a row: every set at the target, RPE 8 at most.
+const CLEAN_SESSIONS = 2;
 
 // Restart point after a session short of its targets: what was actually done, spread evenly over the sets
-// (10/8/6 -> 8/8/8, 10/10/9 -> 10/10/9). The remainder goes to the first sets, only when the step is 1.
-export function restartFrom(values: number[], step: number, maxBumps: number) {
+// (10/8/6 -> 8/8/8, 10/10/9 -> 10/10/9). The remainder goes to the first sets.
+export function restartFrom(values: number[], maxBumps: number) {
   const total = values.reduce((a, b) => a + b, 0);
   const target = Math.max(1, Math.floor(total / values.length));
-  const bumps = step === 1 ? Math.max(0, Math.min(maxBumps, total - target * values.length)) : 0;
+  const bumps = Math.max(0, Math.min(maxBumps, total - target * values.length));
   return { target, bumps };
 }
 
-// Target of one set (1-based) in classic sets: the first `next_bumped` sets ask one step more.
+// Target of one set (1-based) in classic sets: the first `next_bumped` sets ask one more.
 export function setTarget(item: Pick<PlanItem, 'unit' | 'next_target' | 'next_bumped'>, setNo: number) {
-  return item.next_target + (setNo <= (item.next_bumped ?? 0) ? targetStep(item.unit) : 0);
+  return item.next_target + (setNo <= (item.next_bumped ?? 0) ? 1 : 0);
 }
 
 // "10/10/9" when the sets differ, "10" when they are all the same
@@ -35,16 +37,36 @@ export function targetsLabel(item: Pick<PlanItem, 'unit' | 'next_target' | 'next
 // load_kg: added weight (> 0) or assistance (< 0) actually used for the set
 export type LoggedSet = { exercise_id: string; routine_item_id: string | null; set_no: number; value: number; unit: 'reps' | 'seconds'; rpe: number | null; load_kg: number | null };
 
+// The version of a planned session to do: away from home, or at home. At home, the catch-up version
+// replaces the usual one when an earlier session of the same week was done away.
+export async function routineForPlace(db: SQLiteDatabase, plannedId: string, away: boolean): Promise<string> {
+  const p = (await db.getFirstAsync<{ journey_id: string; scheduled_on: string; routine_id: string; away_routine_id: string | null; catchup_routine_id: string | null }>(
+    'select p.journey_id, p.scheduled_on, p.routine_id, r.away_routine_id, r.catchup_routine_id from planned_sessions p join routines r on r.id = p.routine_id where p.id = ?',
+    plannedId,
+  ))!;
+  if (away) return p.away_routine_id ?? p.routine_id;
+  if (!p.catchup_routine_id) return p.routine_id;
+  const wasAway = await db.getFirstAsync(
+    `select 1 from workout_sessions w join planned_sessions p on p.id = w.planned_session_id join routines r on r.id = p.routine_id
+     where w.status = 'finished' and w.routine_id = r.away_routine_id and p.journey_id = ? and p.scheduled_on >= ? and p.scheduled_on < ?`,
+    p.journey_id, addDays(p.scheduled_on, 1 - weekday(p.scheduled_on)), p.scheduled_on,
+  );
+  return wasAway ? p.catchup_routine_id : p.routine_id;
+}
+
 // No routine: a free session, built by adding exercises as you go.
 // No planned session given: the routine counts for its next planned day this week, so the program
 // can be followed in any order (null opts out).
-export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string | null; plannedSessionId?: string | null }): Promise<string> {
+export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string | null; plannedSessionId?: string | null; place?: Place }): Promise<string> {
   // resume an unfinished session for the same routine (or free session) instead of opening a second one
   const open = await db.getFirstAsync<{ id: string }>(
     "select id from workout_sessions where status = 'in_progress' and routine_id is ? order by started_at desc limit 1",
     opts.routineId,
   );
-  if (open) return open.id;
+  if (open) {
+    if (opts.place) await db.runAsync('update workout_sessions set place = ? where id = ?', opts.place, open.id);
+    return open.id;
+  }
   const routine = opts.routineId ? (await getRoutineWithItems(db, opts.routineId)).routine : null;
   let planned = opts.plannedSessionId;
   if (planned === undefined && opts.routineId) {
@@ -54,16 +76,25 @@ export async function startWorkout(db: SQLiteDatabase, opts: { routineId: string
       (
         await db.getFirstAsync<{ id: string }>(
           `select p.id from planned_sessions p join journeys j on j.id = p.journey_id
-           where j.status = 'active' and p.status = 'planned' and p.routine_id = ? and p.scheduled_on >= ? and p.scheduled_on < ?
+           where j.status = 'active' and p.status = 'planned' and p.scheduled_on >= ? and p.scheduled_on < ?
+             and p.routine_id in (select id from routines where ? in (id, away_routine_id, catchup_routine_id))
            order by p.scheduled_on limit 1`,
-          opts.routineId, monday, addDays(monday, 7),
+          monday, addDays(monday, 7), opts.routineId,
         )
       )?.id ?? null;
   }
+  // the other version was opened by mistake and nothing was logged: close it, only one stays in progress
+  if (planned) {
+    await db.runAsync(
+      `update workout_sessions set status = 'abandoned', ended_at = ? where planned_session_id = ? and status = 'in_progress'
+         and not exists (select 1 from set_logs where workout_session_id = workout_sessions.id)`,
+      nowIso(), planned,
+    );
+  }
   const id = uuid();
   await db.runAsync(
-    "insert into workout_sessions (id, planned_session_id, routine_id, routine_name, started_at, status) values (?, ?, ?, ?, ?, 'in_progress')",
-    id, planned ?? null, opts.routineId, routine?.name ?? tr('Séance libre', 'Free session'), nowIso(),
+    "insert into workout_sessions (id, planned_session_id, routine_id, routine_name, started_at, status, place) values (?, ?, ?, ?, ?, 'in_progress', ?)",
+    id, planned ?? null, opts.routineId, routine?.name ?? tr('Séance libre', 'Free session'), nowIso(), opts.place ?? null,
   );
   return id;
 }
@@ -79,7 +110,7 @@ export type PlanEdits = {
   clock?: number; // EMOM / AMRAP start, ms since epoch
   mods?: Record<string, ItemMod>; // plan item id -> how it is done today (weighted, band, explosive…)
 };
-export type ItemMod = Pick<RoutineItem, 'resistance' | 'load_kg' | 'style' | 'eccentric'>;
+export type ItemMod = Pick<RoutineItem, 'resistance' | 'load_kg' | 'style' | 'eccentric' | 'band'>;
 const NO_EDITS: PlanEdits = { added: [], replaced: {}, skipped: [], extra: {} };
 // ids of exercises added during a session: they have no routine item behind them
 const ADDED = 'w:';
@@ -162,7 +193,7 @@ export async function keepEditsInRoutine(db: SQLiteDatabase, sessionId: string) 
     if (!itemId.startsWith(ADDED)) await db.runAsync('update routine_items set sets_max = min(20, sets_max + ?) where id = ?', n, itemId);
   }
   const applyMod = (itemId: string, m: ItemMod | undefined) =>
-    m && db.runAsync('update routine_items set resistance = ?, load_kg = ?, style = ?, eccentric = ? where id = ?', m.resistance, m.load_kg, m.style, m.eccentric, itemId);
+    m && db.runAsync('update routine_items set resistance = ?, load_kg = ?, style = ?, eccentric = ?, band = ? where id = ?', m.resistance, m.load_kg, m.style, m.eccentric, m.band ?? null, itemId);
   for (const [itemId, m] of Object.entries(e.mods ?? {})) if (!itemId.startsWith(ADDED)) await applyMod(itemId, m);
   for (const a of e.added) {
     try {
@@ -225,12 +256,13 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
   ]
     .map((i) => (edits.mods?.[i.id] ? { ...i, ...edits.mods[i.id] } : i))
     .sort((a, b) => order.indexOf(a.phase) - order.indexOf(b.phase));
-  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null; next_bumped: number | null }>(
-    'select exercise_id, next_target, next_load, next_bumped from exercise_progress',
+  const progress = await db.getAllAsync<{ exercise_id: string; next_target: number | null; next_load: number | null; next_bumped: number | null; updated_at: string }>(
+    'select exercise_id, next_target, next_load, next_bumped, updated_at from exercise_progress',
   );
   const next = new Map(progress.map((p) => [p.exercise_id, p.next_target]));
   const bumped = new Map(progress.map((p) => [p.exercise_id, p.next_bumped ?? 0]));
   const nextLoad = new Map(progress.map((p) => [p.exercise_id, p.next_load]));
+  const older = new Set(progress.filter((p) => routine?.source === 'imported' && p.updated_at < routine.created_at!).map((p) => p.exercise_id));
   // deload week of the program this session belongs to: half the sets, same targets
   const ctx = await db.getFirstAsync<{ start_date: string | null; deload_every_weeks: number | null; scheduled_on: string }>(
     `select j.start_date, j.deload_every_weeks, p.scheduled_on from workout_sessions w
@@ -256,18 +288,19 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
     const done = logs.filter((s) => s.exercise_id === i.exercise_id).length;
     const sets = edits.skipped.includes(i.id) ? done : planned;
     if (sets === 0) return [];
+    const fresh = older.has(i.exercise_id) && !edits.replaced[i.id] && !i.id.startsWith(ADDED);
     // weighted or assisted items start from the load the progression reached last time
     const loaded = i.resistance === 'weight' || i.resistance === 'counterweight';
-    const load = loaded ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
+    const load = loaded && !fresh ? (nextLoad.get(i.exercise_id) ?? i.load_kg) : i.load_kg;
     // a missed session can bring the target under the range (see restartFrom)
-    let target = clamp(next.get(i.exercise_id) ?? i.target_min, 1, i.target_max);
-    let raised = format === 'sets' ? (bumped.get(i.exercise_id) ?? 0) : 0;
+    let target = clamp((fresh ? null : next.get(i.exercise_id)) ?? i.target_min, 1, i.target_max);
+    let raised = format === 'sets' && !fresh ? (bumped.get(i.exercise_id) ?? 0) : 0;
     // every set already raised (fewer sets in the routine, or a single set): the whole target moves up
     if (raised > 0 && raised >= i.sets_max) {
-      target = Math.min(i.target_max, target + targetStep(i.unit));
+      target = Math.min(i.target_max, target + 1);
       raised = 0;
     }
-    // set-by-set steps only in classic sets, below the top of the range
+    // uneven targets only in classic sets, below the top of the range
     const bumpable = format === 'sets' && target < i.target_max;
     return [{
       ...i,
@@ -277,9 +310,10 @@ export async function getWorkout(db: SQLiteDatabase, sessionId: string) {
       next_target: target,
       next_bumped: bumpable ? raised : 0,
       bump_sets: i.sets_max,
+      fresh,
     }];
   });
-  return { session, plan, sets: logs, deload, week, format, minutes, edits, practice: !!routine?.practice };
+  return { session, plan, sets: logs, deload, week, format, minutes, edits, practice: !!routine?.practice, bands: Object.fromEntries(routineItems.map((i) => [i.id, i.band])) };
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -289,10 +323,11 @@ export async function logSet(db: SQLiteDatabase, sessionId: string, item: PlanIt
   const kg = loadKg ?? item.load_kg;
   const load = item.resistance === 'weight' ? kg : item.resistance === 'counterweight' && kg != null ? -kg : null;
   await db.runAsync(
-    `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, rpe, logged_at)
-     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, load_kg = excluded.load_kg, logged_at = excluded.logged_at`,
+    `insert into set_logs (id, workout_session_id, routine_item_id, exercise_id, set_no, unit, target, value, load_kg, eccentric, rpe, logged_at, band)
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     on conflict(workout_session_id, exercise_id, set_no) do update set value = excluded.value, rpe = excluded.rpe, load_kg = excluded.load_kg, band = excluded.band, logged_at = excluded.logged_at`,
     uuid(), sessionId, item.id.startsWith(ADDED) ? null : item.id, item.exercise_id, setNo, item.unit, target, value, load, item.eccentric, rpe, nowIso(),
+    item.resistance === 'band' ? (item.band ?? tr('non précisé', 'not specified')) : null,
   );
 }
 
@@ -300,10 +335,10 @@ export type Summary = {
   xp: number;
   sets: number;
   prs: { name: string; value: number; unit: string }[];
-  // from / to: a number, or the targets set by set ("10/9/9") when the reps go up one set at a time
+  // from / to: a number, or the targets set by set ("10/10/9") when they differ
   progressed: { name: string; from: number | string; to: number | string; unit: string }[];
-  // at the top of the range once: one more successful session moves it on
-  atTop: { name: string; target: number; unit: string; weighted: boolean }[];
+  // one clean session: one more in a row moves it on
+  atTop: { name: string; target: number; unit: string }[];
   // mastered at the top of its range: the summary offers a harder variation (or a higher range)
   mastered: { exerciseId: string; name: string; nextName: string | null }[];
   // no progress for several sessions in a row: the coach suggests a lighter session or a variation
@@ -331,17 +366,18 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       if (item.phase === 'warmup' || item.phase === 'cooldown') continue;
       // practice session (technique, mobility): the targets stay where the main sessions left them
       if (data.practice) {
-        await db.runAsync('update exercise_progress set last_done_at = ?, updated_at = ? where exercise_id = ?', t, t, item.exercise_id);
+        await db.runAsync('update exercise_progress set last_done_at = ? where exercise_id = ?', t, item.exercise_id);
         continue;
       }
 
       // ---- progression: rep-range rule (architecture.md)
-      const p = await db.getFirstAsync<{ next_target: number | null; streak_success: number; streak_fail: number; mastery: number; stall_sessions: number }>(
-        'select next_target, streak_success, streak_fail, mastery, stall_sessions from exercise_progress where exercise_id = ?',
-        item.exercise_id,
-      );
-      const step = targetStep(item.unit);
-      // classic sets go up one set at a time; the other formats keep one target for every set
+      const p = item.fresh
+        ? null
+        : await db.getFirstAsync<{ streak_success: number; streak_fail: number; stall_sessions: number }>(
+            'select streak_success, streak_fail, stall_sessions from exercise_progress where exercise_id = ?',
+            item.exercise_id,
+          );
+      // classic sets can differ after a miss (10/10/9); the other formats keep one target for every set
       const perSet = data.format === 'sets' || !isMainPhase(item.phase);
       let next = item.next_target;
       let bumps = item.next_bumped;
@@ -374,18 +410,17 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
           : null;
       if (hit) {
         fail = 0;
+        success += 1;
         if (next < item.target_max) {
-          // one more set at the next step; once every set is there, the whole target moves up (9/9/9 -> 10/9/9 -> 10/10/9 -> 10/10/10)
-          if (perSet && bumps + 1 < item.bump_sets) bumps += 1;
-          else {
-            next = Math.min(item.target_max, next + step);
+          // clean twice in a row: one more on every set (9/9/9 -> 10/10/10, and 10/10/9 -> 10/10/10)
+          if (success >= CLEAN_SESSIONS) {
+            next += 1;
             bumps = 0;
+            success = 0;
           }
-          success = 0;
         } else {
-          success += 1;
           // no assistance left: the bodyweight version is mastered, nothing more to remove
-          if (success >= 2 && (weighted || (assisted && (usedLoad ?? 0) > 0)) && usedLoad != null) {
+          if (success >= CLEAN_SESSIONS && (weighted || (assisted && (usedLoad ?? 0) > 0)) && usedLoad != null) {
             // top of the range twice: more weight (or less help), reps start again from the bottom
             const before = usedLoad;
             usedLoad = weighted ? before + 2.5 : Math.max(0, before - 2.5);
@@ -394,16 +429,17 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
             success = 0;
             summary.progressed.push({ name: item.exercise_name, from: before, to: usedLoad, unit: weighted ? 'kg' : tr('kg d’aide', 'kg of assistance') });
             loadStepped = true;
-          } else if (success >= 2) mastered = true;
+          } else if (success >= CLEAN_SESSIONS) mastered = true;
         }
       } else if (graded) {
-        // short of the targets: next time starts from what was actually done, then climbs set by set again
+        // the clean sessions must be in a row
+        success = 0;
+        // short of the targets: next time starts from what was actually done
         const planned = logged.reduce((a, s) => a + (perSet ? setTarget(item, s.set_no) : item.next_target), 0);
-        const restart = restartFrom(values, step, perSet ? item.bump_sets - 1 : 0);
-        if (restart.target * values.length + restart.bumps * step < planned) {
+        const restart = restartFrom(values, perSet ? item.bump_sets - 1 : 0);
+        if (restart.target * values.length + restart.bumps < planned) {
           next = restart.target;
           bumps = restart.bumps;
-          success = 0;
           fail = 0;
         }
       }
@@ -419,7 +455,7 @@ export async function finishWorkout(db: SQLiteDatabase, sessionId: string): Prom
       );
       const targetMoved = next !== item.next_target || bumps !== item.next_bumped;
       if (hit && success === 1 && !loadStepped && !mastered) {
-        summary.atTop.push({ name: item.exercise_name, target: next, unit: item.unit, weighted: (weighted || assisted) && usedLoad != null && usedLoad > 0 });
+        summary.atTop.push({ name: item.exercise_name, target: next, unit: item.unit });
       }
       if (!loadStepped && targetMoved) {
         const sets = item.bump_sets;
@@ -540,6 +576,8 @@ export async function easeStalled(db: SQLiteDatabase, exerciseId: string) {
   await db.runAsync("update coach_messages set status = 'read' where rule like ? and status = 'new'", `stall:${exerciseId}:%`);
 }
 
+export const placeLabel = (p: Place) => (p === 'home' ? tr('Chez moi', 'At home') : tr('Chez ma copine', 'At my girlfriend’s'));
+
 export const PAIN_AREAS = ['shoulders', 'elbows', 'wrists', 'back', 'knees', 'other'] as const;
 export type PainArea = (typeof PAIN_AREAS)[number];
 export const painLabel = (a: PainArea) =>
@@ -553,12 +591,13 @@ export const painLabel = (a: PainArea) =>
   })[a];
 const PAIN_REPEAT = 3; // sore in this many of the last 5 sessions -> the coach speaks up
 
-export async function saveSessionNotes(db: SQLiteDatabase, sessionId: string, notes: string, pain: PainArea[]) {
-  await db.runAsync('update workout_sessions set notes = ?, pain = ? where id = ?', notes.trim() || null, pain.length ? pain.join(',') : null, sessionId);
+// pain: null = not answered, [] = no pain (saved as an empty text)
+export async function saveSessionNotes(db: SQLiteDatabase, sessionId: string, notes: string, pain: PainArea[] | null, fatigue: number | null) {
+  await db.runAsync('update workout_sessions set notes = ?, pain = ?, fatigue = ? where id = ?', notes.trim() || null, pain?.join(',') ?? null, fatigue, sessionId);
   const recent = await db.getAllAsync<{ pain: string | null }>(
     "select pain from workout_sessions where status = 'finished' order by started_at desc limit 5",
   );
-  for (const area of pain) {
+  for (const area of pain ?? []) {
     const n = recent.filter((r) => r.pain?.split(',').includes(area)).length;
     if (n < PAIN_REPEAT) continue;
     await addMessage(db, {

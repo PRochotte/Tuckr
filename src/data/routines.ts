@@ -493,14 +493,14 @@ export const SUPERSET_LABELS = ['A', 'B', 'C', 'D'];
 export const styleLabel = (s: RoutineItem['style']) =>
   s === 'explosive' ? tr('Explosif', 'Explosive') : s === 'pause' ? tr('Pause en bas', 'Pause at the bottom') : tr('Normal', 'Normal');
 
-export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'unit' | 'rest_seconds' | 'resistance' | 'load_kg' | 'eccentric' | 'superset_group' | 'rpe_target'> & { style?: RoutineItem['style'] }) {
+export function itemSummary(it: Pick<RoutineItem, 'sets_min' | 'sets_max' | 'target_min' | 'target_max' | 'unit' | 'rest_seconds' | 'resistance' | 'load_kg' | 'eccentric' | 'superset_group' | 'rpe_target' | 'band'> & { style?: RoutineItem['style'] }) {
   const u = it.unit === 'seconds' ? 's' : tr('rép.', 'reps');
   const sets = it.sets_min === it.sets_max ? `${it.sets_max}` : `${it.sets_min}–${it.sets_max}`;
   const target = it.target_min === it.target_max ? `${it.target_max}` : `${it.target_min}–${it.target_max}`;
   const parts = [`${sets} × ${target} ${u}`, tr(`repos ${it.rest_seconds} s`, `rest ${it.rest_seconds} s`)];
   if (it.resistance === 'weight' && it.load_kg) parts.push(`+${it.load_kg} kg`);
   if (it.resistance === 'counterweight' && it.load_kg) parts.push(tr(`aide ${it.load_kg} kg`, `assist ${it.load_kg} kg`));
-  if (it.resistance === 'band') parts.push(tr('élastique', 'band'));
+  if (it.resistance === 'band') parts.push([tr('élastique', 'band'), it.band].filter(Boolean).join(' '));
   if (it.style && it.style !== 'normal') parts.push(styleLabel(it.style).toLowerCase());
   if (it.eccentric) parts.push(tr('excentrique', 'eccentric'));
   if (it.rpe_target) parts.push(`RPE ${it.rpe_target}`);

@@ -65,23 +65,22 @@ export async function acceptHarder(db: SQLiteDatabase, fromId: string, toId: str
   return changed;
 }
 
-// Keeps the exercise: the top of every range goes up two steps, and the first set asks one step more
-// (12/12/12 -> 13/12/12), the rest following one set per session.
+// Keeps the exercise: the top of every range goes up by two, and every set asks one more
+// (12/12/12 -> 13/13/13): the two clean sessions are already behind.
 export async function declineHarder(db: SQLiteDatabase, exerciseId: string): Promise<{ target: number; unit: Unit } | null> {
   const items = await liveItems(db, exerciseId);
   if (!items.length) return null;
   const unit = items[0].unit;
-  const step = unit === 'seconds' ? 5 : 1;
   const p = await db.getFirstAsync<{ next_target: number | null }>('select next_target from exercise_progress where exercise_id = ?', exerciseId);
   const base = Math.max(p?.next_target ?? 0, ...items.map((i) => i.target_max));
-  const target = base + step;
+  const target = base + 1;
   await db.withTransactionAsync(async () => {
     for (const i of items) {
-      await db.runAsync('update routine_items set target_max = max(target_max + ?, ?) where id = ?', 2 * step, target, i.id);
+      await db.runAsync('update routine_items set target_max = max(target_max + 2, ?) where id = ?', target, i.id);
     }
     await db.runAsync(
-      'update exercise_progress set next_target = ?, next_bumped = 1, mastery = 4, streak_success = 0, updated_at = ? where exercise_id = ?',
-      base, nowIso(), exerciseId,
+      'update exercise_progress set next_target = ?, next_bumped = 0, mastery = 4, streak_success = 0, updated_at = ? where exercise_id = ?',
+      target, nowIso(), exerciseId,
     );
     await closeOffer(db, exerciseId, 'dismissed');
   });

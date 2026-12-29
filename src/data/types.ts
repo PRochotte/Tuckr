@@ -53,7 +53,10 @@ export type RoutineItem = {
   notes: string | null;
   style: 'normal' | 'explosive' | 'pause';
   phase: Phase;
+  band?: string | null; // v10: which band, when resistance = band
 };
+
+export type Place = 'home' | 'away';
 
 export type Routine = {
   id: string;
@@ -64,6 +67,9 @@ export type Routine = {
   format: RoutineFormat;
   format_minutes: number | null;
   practice?: number; // v9: 1 = technique / mobility session, the targets do not move
+  away_routine_id?: string | null; // v10: version done away from home
+  catchup_routine_id?: string | null; // v10: home version used when an earlier session of the week was done away
+  created_at?: string;
 };
 
 // sets: classic sets and rests. emom: one set at the top of every minute. amrap: as many rounds as

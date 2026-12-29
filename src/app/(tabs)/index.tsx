@@ -6,8 +6,9 @@ import { getMessages, getTrackStates } from '@/coach/engine';
 import { useDb, useLoad, useProfile } from '@/data/hooks';
 import { upcomingSessions } from '@/data/programs';
 import { getRunSettings, nextRun } from '@/data/runs';
+import type { Place } from '@/data/types';
 import { addDays, formatDay, levelForXp, localDate, weekday, weekdayShort } from '@/data/util';
-import { startWorkout, weekStats } from '@/data/workouts';
+import { placeLabel, routineForPlace, startWorkout, weekStats } from '@/data/workouts';
 import { radius, space, useTheme } from '@/theme/theme';
 import { CoachCard } from '@/ui/CoachCard';
 import { Button, Card, EmptyState, ProgressBar, programColor, Row, Screen, SectionTitle, Text } from '@/ui/primitives';
@@ -36,9 +37,22 @@ export default function Today() {
   const next = todo.length ? null : (data?.upcoming ?? []).find((s) => s.status === 'planned' && s.scheduled_on > today);
   const lvl = levelForXp(data?.xp ?? 0);
 
-  async function start(routineId: string | null, plannedId?: string) {
-    const id = await startWorkout(db, { routineId, plannedSessionId: plannedId });
+  async function start(routineId: string | null, plannedId?: string, place?: Place) {
+    const id = await startWorkout(db, { routineId, plannedSessionId: plannedId, place });
     router.push(`/workout/${id}`);
+  }
+
+  // a planned session asks where you are and starts the right version; either one ticks the same day of the program
+  function startButtons(s: NonNullable<typeof data>['upcoming'][number], question: string, variant: 'primary' | 'secondary') {
+    const icon = <Play color={variant === 'primary' ? colors.onAccent : colors.text} size={18} />;
+    return (
+      <>
+        <Text weight="600">{question}</Text>
+        {(['home', 'away'] as const).map((place) => (
+          <Button key={place} label={placeLabel(place)} size="lg" variant={variant} onPress={async () => start(await routineForPlace(db, s.id, place === 'away'), s.id, place)} icon={icon} />
+        ))}
+      </>
+    );
   }
 
   return (
@@ -122,7 +136,7 @@ export default function Today() {
               <Text color="textMuted">{t(`Environ ${s.est_minutes ?? 30} min`, `About ${s.est_minutes ?? 30} min`)}</Text>
             </View>
           </Row>
-          <Button label={t('Commencer', 'Start')} size="lg" onPress={() => start(s.routine_id, s.id)} icon={<Play color={colors.onAccent} size={20} />} />
+          {startButtons(s, t('Tu t’entraînes où ?', 'Where are you training?'), 'primary')}
         </Card>
       ))}
       {todays.length && !todo.length ? (
@@ -147,7 +161,7 @@ export default function Today() {
               </Text>
             </View>
           </Row>
-          <Button label={t('La faire maintenant', 'Do it now')} variant="secondary" onPress={() => start(next.routine_id, next.id)} icon={<Play color={colors.text} size={18} />} />
+          {startButtons(next, t('La faire maintenant ?', 'Do it now?'), 'secondary')}
         </Card>
       ) : (
         <EmptyState

@@ -124,7 +124,7 @@ export default function ItemEditor() {
         <MiniStepper label="Max" value={f.target_max} onChange={(v) => set({ target_max: v })} min={1} max={999} unit={unitWord} />
       </Row>
       <Text variant="xs" color="textMuted">
-        {t('Tu commences en bas de la fourchette ; l’objectif monte d’un cran à chaque séance réussie.', 'You start at the bottom of the range; the target goes up a step after each successful session.')}
+        {t('Tu commences en bas de la fourchette ; l’objectif monte de 1 après 2 séances propres de suite.', 'You start at the bottom of the range; the target goes up by 1 after 2 clean sessions in a row.')}
       </Text>
 
       <SectionTitle>{t('Repos après chaque série', 'Rest after each set')}</SectionTitle>

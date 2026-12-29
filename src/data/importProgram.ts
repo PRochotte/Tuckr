@@ -19,7 +19,7 @@ export type ProgramFile = {
   couleur?: string;
   pause_autres?: boolean; // default true
   exercices?: { slug: string; nom: string; unite?: 'reps' | 'secondes'; categorie?: string; description?: string; muscles?: string[]; difficulte?: number }[];
-  seances: { cle: string; nom: string; description?: string; minutes?: number; pratique?: boolean; exos: FileItem[] }[];
+  seances: { cle: string; nom: string; description?: string; minutes?: number; pratique?: boolean; ailleurs?: string; apres_ailleurs?: string; exos: FileItem[] }[];
   jours: Record<string, string | string[] | null>;
 };
 
@@ -33,6 +33,7 @@ type FileItem = {
   circuit?: string;
   repos_circuit?: number;
   lest_kg?: number;
+  elastique?: string; // label of the band, e.g. "violet"
   rpe?: number;
   style?: string;
   notes?: string;
@@ -97,7 +98,13 @@ export function validateProgram(raw: unknown): ProgramFile {
       if (it.repos_circuit != null && !isInt(it.repos_circuit, 0)) errs.push(`${w} : « repos_circuit » en secondes, ≥ 0.`);
       if (it.circuit != null && !/^[A-Za-z]$/.test(it.circuit)) errs.push(`${w} : « circuit » = une lettre (A, B…).`);
       if (it.lest_kg != null && !(typeof it.lest_kg === 'number' && it.lest_kg > 0)) errs.push(`${w} : « lest_kg » > 0.`);
+      if (it.elastique != null && (typeof it.elastique !== 'string' || !it.elastique.trim() || it.lest_kg != null)) errs.push(`${w} : « elastique » est un nom (violet, léger…), sans « lest_kg ».`);
       if (it.rpe != null && !(typeof it.rpe === 'number' && it.rpe >= 1 && it.rpe <= 10)) errs.push(`${w} : « rpe » entre 1 et 10.`);
+    }
+  }
+  for (const s of p.seances ?? []) {
+    for (const f of ['ailleurs', 'apres_ailleurs'] as const) {
+      if (s[f] != null && (s[f] === s.cle || !keys.has(s[f]))) errs.push(`Séance « ${s.cle} » : « ${f} » doit être la « cle » d’une autre séance.`);
     }
   }
   if (!p.jours || typeof p.jours !== 'object') errs.push('« jours » manquant.');
@@ -145,11 +152,13 @@ export async function previewProgram(db: SQLiteDatabase, p: ProgramFile) {
     .filter(([, v]) => v != null && (!Array.isArray(v) || v.length))
     .sort(([a], [b]) => dayKey(a) - dayKey(b))
     .map(([k, v]) => `${k} : ${[v].flat().map((c) => p.seances.find((s) => s.cle === c)!.nom).join(' + ')}`);
+  const twoPlaces = p.seances.filter((s) => s.ailleurs).map((s) => s.nom);
   const active = await db.getFirstAsync<{ n: number }>("select count(*) as n from journeys where status = 'active'");
   return [
     `${p.seances.length} séance${p.seances.length > 1 ? 's' : ''}, ${fresh.length} ${fresh.length > 1 ? 'nouveaux exercices' : 'nouvel exercice'}.`,
     `Début ${p.debut ?? localDate()}${p.semaines ? `, ${p.semaines} semaines` : ', sans fin'}.`,
     ...days,
+    twoPlaces.length ? `Avec une version chez ta copine : ${twoPlaces.join(', ')}.` : '',
     p.pause_autres !== false && active?.n ? `Tes autres programmes actifs (${active.n}) seront mis en pause : tu pourras les réactiver.` : '',
   ].filter(Boolean).join('\n');
 }
@@ -186,7 +195,7 @@ export async function importProgram(db: SQLiteDatabase, p: ProgramFile): Promise
         const group = it.circuit ? it.circuit.toUpperCase().charCodeAt(0) - 65 : null;
         return {
           exercise_id: found.get(it.exo)!.id, superset_group: group, unit: seconds ? 'seconds' : 'reps', sets: it.series, min, max,
-          rest: it.repos ?? 90, inner: group != null ? (it.repos_circuit ?? 30) : null, load: it.lest_kg ?? null, rpe: it.rpe ?? null,
+          rest: it.repos ?? 90, inner: group != null ? (it.repos_circuit ?? 30) : null, load: it.lest_kg ?? null, band: it.elastique?.trim() ?? null, rpe: it.rpe ?? null,
           notes: it.notes ?? null, style: STYLE[it.style ?? 'normal'], phase: PHASE[it.phase ?? 'force'],
         } as const;
       });
@@ -199,12 +208,20 @@ export async function importProgram(db: SQLiteDatabase, p: ProgramFile): Promise
       for (const [pos, i] of items.entries()) {
         await db.runAsync(
           `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-             rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase)
-           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+             rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase, band)
+           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
           uuid(), id, pos, i.exercise_id, i.superset_group, i.unit, i.sets, i.sets, i.min, i.max,
-          i.rest, i.inner, i.load ? 'weight' : 'none', i.load, i.rpe, i.notes, i.style, i.phase,
+          i.rest, i.inner, i.load ? 'weight' : i.band ? 'band' : 'none', i.load, i.rpe, i.notes, i.style, i.phase, i.band,
         );
       }
+    }
+
+    for (const s of p.seances) {
+      if (!s.ailleurs && !s.apres_ailleurs) continue;
+      await db.runAsync(
+        'update routines set away_routine_id = ?, catchup_routine_id = ? where id = ?',
+        routineIds.get(s.ailleurs ?? '') ?? null, routineIds.get(s.apres_ailleurs ?? '') ?? null, routineIds.get(s.cle)!,
+      );
     }
 
     const slots = Object.entries(p.jours).flatMap(([k, v]) => [v ?? []].flat().map((c, pos) => ({ day: dayKey(k), routine: routineIds.get(c)!, pos })));

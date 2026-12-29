@@ -116,6 +116,7 @@ const LOADS: { resistance: PlanItem['resistance']; kg: number | null; label: () 
   { resistance: 'band', kg: null, label: () => t('Élastique', 'Band') },
   { resistance: 'counterweight', kg: 10, label: () => t('Assisté (kg)', 'Assisted (kg)') },
 ];
+const BANDS = () => [t('léger', 'light'), t('moyen', 'medium'), t('fort', 'heavy')];
 const STYLES: { key: string; style: PlanItem['style']; eccentric: boolean; label: () => string }[] = [
   { key: 'normal', style: 'normal', eccentric: false, label: () => t('Rythme normal', 'Normal tempo') },
   { key: 'explosive', style: 'explosive', eccentric: false, label: () => t('Explosif', 'Explosive') },
@@ -130,7 +131,7 @@ const modLabel = (it: PlanItem) =>
 function loadLabel(it: PlanItem) {
   if (it.resistance === 'weight' && it.load_kg) return `+${it.load_kg} kg`;
   if (it.resistance === 'counterweight' && it.load_kg) return t(`aide ${it.load_kg} kg`, `assist ${it.load_kg} kg`);
-  if (it.resistance === 'band') return t('avec élastique', 'with band');
+  if (it.resistance === 'band') return [t('élastique', 'band'), it.band].filter(Boolean).join(' ');
   return null;
 }
 
@@ -346,8 +347,8 @@ export default function Workout() {
   // how the current exercise is done today: load (weighted, band, assisted) and style
   async function changeMod(patch: Partial<ItemMod>) {
     if (!current) return;
-    const { resistance, load_kg, style, eccentric } = current.item;
-    await modInWorkout(db, id, current.item.id, { resistance, load_kg, style, eccentric, ...patch });
+    const { resistance, load_kg, style, eccentric, band } = current.item;
+    await modInWorkout(db, id, current.item.id, { resistance, load_kg, style, eccentric, band, ...patch });
     setLoadState(null);
     reload();
   }
@@ -559,6 +560,14 @@ export default function Workout() {
                 </Row>
               ) : null}
             </View>
+          ) : null}
+          {/* always in view with a band: it is saved with every set. The program's own band comes first */}
+          {current.item.resistance === 'band' ? (
+            <Row wrap gap={1}>
+              {[...new Set([data.bands[current.item.id], current.item.band, ...BANDS()])].map((b) =>
+                b ? <Chip key={b} label={`${t('Élastique', 'Band')} ${b}`} selected={current.item.band === b} onPress={() => changeMod({ band: b })} /> : null,
+              )}
+            </Row>
           ) : null}
           <Text color="textMuted">
             {t('Objectif', 'Target')} : {current.target} {unitLabel(current.item.unit)} ·{' '}

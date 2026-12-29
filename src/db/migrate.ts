@@ -5,7 +5,7 @@ import { seedBlock1 } from './block1';
 import { seedCatalog } from './seed';
 
 export const DATABASE_NAME = 'training.db';
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 // Runs once per app start, before any screen reads the database.
 // Fresh installs get the latest schema in one go; older databases run the steps they miss.
@@ -124,6 +124,18 @@ export async function migrateDbIfNeeded(db: SQLiteDatabase) {
       await db.execAsync(`
         update exercise_progress set next_target = 8, next_bumped = 0, streak_success = 0, streak_fail = 0 where exercise_id = 'ex.dip' and next_target > 8;
         update exercise_progress set next_target = 15, next_bumped = 0, streak_success = 0, streak_fail = 0 where exercise_id = 'ex.planche-lean' and next_target > 15;
+      `);
+    }
+    if (version < 10) {
+      // v10: a routine can have another version for the days away from home, same slot in the program;
+      // place and fatigue on the session, band on the exercise and on each set
+      await db.execAsync(`
+        alter table routines add column away_routine_id text references routines(id) on delete set null deferrable initially deferred;
+        alter table routines add column catchup_routine_id text references routines(id) on delete set null deferrable initially deferred;
+        alter table routine_items add column band text;
+        alter table workout_sessions add column place text check (place in ('home','away'));
+        alter table workout_sessions add column fatigue integer check (fatigue between 1 and 10);
+        alter table set_logs add column band text;
       `);
     }
   });

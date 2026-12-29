@@ -89,12 +89,13 @@ const csvCell = (v: unknown) => {
 
 export async function exportCsv(db: SQLiteDatabase) {
   const rows = await db.getAllAsync<Record<string, unknown>>(
-    `select w.started_at as date, w.routine_name as seance, e.name as exercice, s.set_no as serie, s.value as valeur,
-       s.unit as unite, s.target as objectif, s.load_kg as charge_kg, s.rpe
+    `select w.started_at as date, w.routine_name as seance, case w.place when 'home' then 'maison' when 'away' then 'copine' end as lieu, e.name as exercice, s.set_no as serie, s.value as valeur,
+       s.unit as unite, s.target as objectif, s.load_kg as charge_kg, s.band as elastique, s.rpe,
+       w.fatigue, w.pain as douleur
      from set_logs s join workout_sessions w on w.id = s.workout_session_id join exercises e on e.id = s.exercise_id
      where w.status = 'finished' order by w.started_at, s.logged_at`,
   );
-  const header = ['date', 'seance', 'exercice', 'serie', 'valeur', 'unite', 'objectif', 'charge_kg', 'rpe'];
+  const header = ['date', 'seance', 'lieu', 'exercice', 'serie', 'valeur', 'unite', 'objectif', 'charge_kg', 'elastique', 'rpe', 'fatigue', 'douleur'];
   const body = [header.join(','), ...rows.map((r) => header.map((h) => csvCell(r[h])).join(','))].join('\n');
   const name = `tuckr-history-${localDate()}.csv`;
   await deliver(name, body, 'text/csv');

@@ -8,6 +8,8 @@ Ce que fait l'import :
 - crée un **programme actif** qui place les séances sur les jours de la semaine, et remplit le calendrier ;
 - met en **pause** les autres programmes actifs (sauf si `"pause_autres": false`). On peut les réactiver.
 
+Le programme commence à ses propres objectifs : un exo déjà travaillé avant repart du bas de la fourchette du fichier, puis monte de 1 après 2 séances propres de suite.
+
 Ce qu'il ne touche jamais : séances faites, séries, records, objectifs en cours, routines existantes. Si un champ est faux, rien n'est importé et l'app liste toutes les erreurs.
 
 Réimporter le même fichier crée un nouveau programme avec de nouvelles séances (les anciennes restent, en pause). Les exercices déjà créés sont réutilisés.
@@ -58,6 +60,8 @@ Réimporter le même fichier crée un nouveau programme avec de nouvelles séanc
 
 - `cle` : identifiant utilisé dans `jours`.
 - `minutes` : durée affichée (sinon estimée).
+- `ailleurs` (facultatif) : `cle` d'une autre séance, faite à la place quand tu n'es pas chez toi. L'accueil demande alors « Chez moi » ou « Chez ma copine » au lancement ; dans les deux cas, c'est le même jour du programme qui est coché. Ne mets pas cette autre séance dans `jours`.
+- `apres_ailleurs` (facultatif) : `cle` de la séance à faire chez toi si une séance plus tôt dans la même semaine a été faite en version `ailleurs`.
 - `pratique: true` : séance technique ou mobilité qui **ne fait pas bouger les objectifs**.
 
 Chaque exo :
@@ -72,6 +76,7 @@ Chaque exo :
 | `circuit` | lettre `A`, `B`… : les exos de même lettre s'enchaînent, tour après tour |
 | `repos_circuit` | secondes entre deux exos du circuit (défaut 30) |
 | `lest_kg` | charge ajoutée (exo lesté) |
+| `elastique` | nom de l'élastique (`"violet"`, `"léger"`), sans `lest_kg` ; noté sur chaque série |
 | `rpe` | RPE visé, 1 à 10 |
 | `style` | `normal`, `explosif`, `pause` |
 | `notes` | consigne affichée pendant la séance |

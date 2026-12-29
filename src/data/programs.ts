@@ -74,11 +74,11 @@ export async function createRoutine(db: SQLiteDatabase, name: string, source: Ro
   for (const [i, it] of items.entries()) {
     await db.runAsync(
       `insert into routine_items (id, routine_id, position, exercise_id, superset_group, unit, sets_min, sets_max, target_min, target_max,
-         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         rest_seconds, inner_rest_seconds, eccentric, resistance, load_kg, rpe_target, notes, style, phase, band)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       uuid(), id, i, it.exercise_id, it.superset_group, it.unit, it.sets_min, it.sets_max, it.target_min, it.target_max,
       it.rest_seconds, it.inner_rest_seconds, it.eccentric, it.resistance, it.load_kg, it.rpe_target, it.notes, it.style ?? 'normal',
-      it.phase ?? 'strength',
+      it.phase ?? 'strength', it.band ?? null,
     );
   }
   return id;

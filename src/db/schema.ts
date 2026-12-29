@@ -178,6 +178,8 @@ create table routines (
   format text not null default 'sets' check (format in ('sets','emom','amrap','pyramid')),  -- v5: how the main work is run
   format_minutes integer check (format_minutes > 0),  -- EMOM / AMRAP length
   practice integer not null default 0,  -- v9: technique / mobility session that does not move the targets
+  away_routine_id text references routines(id) on delete set null deferrable initially deferred,     -- v10: version done away from home; deferred so a backup restores in any order
+  catchup_routine_id text references routines(id) on delete set null deferrable initially deferred,  -- v10: home version used when an earlier session of the week was done away
   location_id text references locations(id) on delete set null,
   is_archived integer not null default 0,
   created_at text not null,
@@ -207,6 +209,7 @@ create table routine_items (
   notes text,
   style text not null default 'normal' check (style in ('normal','explosive','pause')),   -- v3
   phase text not null default 'strength' check (phase in ('warmup','skill','strength','cooldown')),   -- v4: part of the session
+  band text,                         -- v10: which band, free label (light, purple...) when resistance = band
   check (sets_max >= sets_min),
   check (target_max >= target_min),
   unique (routine_id, position)
@@ -277,6 +280,8 @@ create table workout_sessions (
   notes text,
   pain text,                         -- v5: comma list of sore areas noted after the session
   plan_edits text,                   -- v5: JSON of changes made during the session (added, replaced, skipped, extra sets)
+  place text check (place in ('home','away')),               -- v10: null = not asked
+  fatigue integer check (fatigue between 1 and 10),          -- v10: asked at the end of the session
   summary text                       -- v7: JSON of what finishing it computed (records, targets moved, unlocks)
 );
 create index ix_workout_sessions_started on workout_sessions (started_at);
@@ -295,6 +300,7 @@ create table set_logs (
   load_kg real,
   band_set_id text references band_sets(id) on delete set null,
   eccentric integer not null default 0,
+  band text,                         -- v10: band used for this set, null = none
   rpe real check (rpe between 1 and 10),
   logged_at text not null,
   unique (workout_session_id, exercise_id, set_no)

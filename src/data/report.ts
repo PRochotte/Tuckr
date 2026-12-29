@@ -7,15 +7,15 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { phaseLabel } from './routines';
 import { formatDuration, formatPace, pace, runExtras, runKindLabel } from './runs';
-import type { Phase, Run } from './types';
+import type { Phase, Place, Run } from './types';
 import { localDate } from './util';
-import { painLabel, type PainArea } from './workouts';
+import { painLabel, placeLabel, type PainArea } from './workouts';
 import { locale, t as tr } from '@/i18n';
 
-type SessionRow = { id: string; routine_name: string; started_at: string; ended_at: string | null; notes: string | null; pain: string | null };
+type SessionRow = { id: string; routine_name: string; started_at: string; ended_at: string | null; notes: string | null; pain: string | null; place: Place | null; fatigue: number | null };
 type SetRow = {
   session_id: string; exercise_id: string; name: string; phase: Phase; unit: 'reps' | 'seconds';
-  value: number; load_kg: number | null; resistance: string | null; rpe: number | null; pr: number;
+  value: number; load_kg: number | null; resistance: string | null; band: string | null; rpe: number | null; pr: number;
 };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -30,16 +30,17 @@ function setText(s: SetRow) {
     : s.resistance === 'counterweight'
       ? tr(` · aide ${s.load_kg} kg`, ` · assist ${s.load_kg} kg`)
       : ` · +${s.load_kg} kg`;
-  return `${v}${load}${s.rpe ? ` · RPE ${s.rpe}` : ''}${s.pr ? ` <b class="pr">${tr('record', 'record')}</b>` : ''}`;
+  const band = s.band ? ` · ${tr('élastique', 'band')} ${esc(s.band)}` : '';
+  return `${v}${load}${band}${s.rpe ? ` · RPE ${s.rpe}` : ''}${s.pr ? ` <b class="pr">${tr('record', 'record')}</b>` : ''}`;
 }
 
 export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: string; sessions: number; runs: number }> {
   const sessions = await db.getAllAsync<SessionRow>(
-    "select id, routine_name, started_at, ended_at, notes, pain from workout_sessions where status = 'finished' order by started_at desc",
+    "select id, routine_name, started_at, ended_at, notes, pain, place, fatigue from workout_sessions where status = 'finished' order by started_at desc",
   );
   const sets = await db.getAllAsync<SetRow>(
     `select s.workout_session_id as session_id, s.exercise_id, e.name, coalesce(ri.phase, 'strength') as phase, s.unit, s.value, s.load_kg,
-       ri.resistance, s.rpe, exists(select 1 from personal_records p where p.set_log_id = s.id) as pr
+       ri.resistance, s.band, s.rpe, exists(select 1 from personal_records p where p.set_log_id = s.id) as pr
      from set_logs s join exercises e on e.id = s.exercise_id left join routine_items ri on ri.id = s.routine_item_id
      join workout_sessions w on w.id = s.workout_session_id where w.status = 'finished'
      order by s.logged_at`,
@@ -69,7 +70,7 @@ export async function buildHistoryHtml(db: SQLiteDatabase): Promise<{ html: stri
     }).join('');
     const pain = w.pain ? w.pain.split(',').map((a) => painLabel(a as PainArea)).join(', ') : '';
     return `<section id="s${i}"><div class="head"><h2>${esc(w.routine_name)}</h2><span>${esc(day(w.started_at))}</span></div>
-      <p class="meta">${[minutes ? `${minutes} min` : '', `${exercises.size} ${tr('exercices', 'exercises')}`, prs ? `${prs} ${prs > 1 ? tr('records', 'records') : tr('record', 'record')}` : ''].filter(Boolean).join(' · ')}</p>
+      <p class="meta">${[w.place ? placeLabel(w.place) : '', minutes ? `${minutes} min` : '', w.fatigue ? `${tr('fatigue', 'fatigue')} ${w.fatigue}/10` : '', `${exercises.size} ${tr('exercices', 'exercises')}`, prs ? `${prs} ${prs > 1 ? tr('records', 'records') : tr('record', 'record')}` : ''].filter(Boolean).join(' · ')}</p>
       ${phases || `<p class="meta">${tr('Aucune série enregistrée.', 'No set logged.')}</p>`}
       ${w.notes ? `<p class="notes"><b>${tr('Notes', 'Notes')} :</b> ${esc(w.notes)}</p>` : ''}
       ${pain ? `<p class="notes"><b>${tr('Douleurs', 'Pain')} :</b> ${esc(pain)}</p>` : ''}</section>`;
