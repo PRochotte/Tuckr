@@ -1,5 +1,6 @@
 ﻿# Builds an installable release APK on this PC, without Expo's cloud.
 # Needs Java 17 and the Android SDK in their default user locations.
+# Signed with the release key when it is on this PC (docs/signing.md), so it installs over the GitHub builds.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -20,10 +21,23 @@ robocopy $root $work /MIR /MT:16 /NFL /NDL /NJH /NJS /NP /XD "$root\android\buil
 if ($LASTEXITCODE -ge 8) { throw 'La copie vers C:\e a échoué.' }
 "sdk.dir=$($env:ANDROID_HOME -replace '\\', '/')" | Set-Content "$work\android\local.properties" -Encoding ascii
 
+# same version code as the GitHub build: the number of commits
+$gradle = "$work\android\app\build.gradle"
+(Get-Content $gradle -Raw -Encoding UTF8) -replace 'versionCode \d+', "versionCode $(git -C $root rev-list --count HEAD)" | Set-Content $gradle -Encoding ascii
+
 Set-Location "$work\android"
 .\gradlew.bat assembleRelease -PreactNativeArchitectures=arm64-v8a
 if ($LASTEXITCODE -ne 0) { Set-Location $root; throw 'La compilation a échoué.' }
 Set-Location $root
 
-Copy-Item "$work\android\app\build\outputs\apk\release\app-release.apk" (Join-Path $root 'tuckr.apk') -Force
-Write-Host "APK prêt : $(Join-Path $root 'tuckr.apk')"
+$apk = Join-Path $root 'tuckr.apk'
+Copy-Item "$work\android\app\build\outputs\apk\release\app-release.apk" $apk -Force
+
+$key = if ($env:TUCKR_KEYSTORE) { $env:TUCKR_KEYSTORE } else { "$HOME\Documents\keys\tuckr-release.jks" }
+if (Test-Path $key) {
+  $tools = Get-ChildItem "$env:ANDROID_HOME\build-tools" -Directory | Sort-Object { [version]$_.Name } | Select-Object -Last 1
+  # asks for the password: it is never stored here
+  & "$env:JAVA_HOME\bin\java.exe" -jar "$($tools.FullName)\lib\apksigner.jar" sign --ks $key $apk
+  if ($LASTEXITCODE -ne 0) { Remove-Item $apk; throw 'La signature a échoué : mot de passe de la clé ?' }
+} else { Write-Warning "Clé $key absente : APK signé avec la clé de debug, il ne s'installe pas par-dessus les versions GitHub." }
+Write-Host "APK prêt : $apk"
