@@ -28,10 +28,12 @@ I used to track everything in a spreadsheet. The apps I tried either ignored cir
 - Circuits, supersets, EMOM, AMRAP and pyramids
 - Validate a set, rest timer starts, next exercise; add, replace or skip exercises mid-session
 - Hold timers with a countdown ring, audio and voice cues
+- Home or away: one program, two versions of a session, picked when you start
+- Fatigue and pain after each session, one tap each; the band used is kept on every set
 - Several programs at once, each on its own weekdays; import a program from a JSON file
 
 **Progression**
-- Automatic targets: 9/9/9 → 10/9/9 → 10/10/9 → 10/10/10, in reps or seconds
+- Automatic targets: 2 clean sessions in a row, then +1 rep or +1 s on every set (9/9/9 → 10/10/10)
 - Missed targets restart from what you really did, not from where you "should" be
 - Stall detection, with a "lighter session" offer from the coach
 - Rule-based mini coach: level quiz, tiers per track, monthly test
@@ -57,16 +59,18 @@ I used to track everything in a spreadsheet. The apps I tried either ignored cir
 
 ### Progression
 
-Each exercise stores the lowest target of its sets and how many sets are one step higher. Each finished session moves it one step forward; a session that falls short restarts from the work actually done, spread evenly over the sets.
+Each exercise stores the lowest target of its sets and how many sets ask one more (10/10/9 after a miss). A session is clean when every set reaches its target at RPE 8 or less. Two in a row raise every set by one; a session that falls short restarts from the work actually done, spread evenly over the sets.
 
 ```mermaid
 flowchart LR
-  A[Session finished] --> B{All targets met?}
-  B -- yes --> C[Next step: one more rep or +5 s on the first set]
+  A[Session finished] --> B{All targets met, RPE 8 or less?}
+  B -- yes --> H{Second clean session in a row?}
+  H -- yes --> C[One more rep or second on every set]
+  H -- no --> E
   B -- no --> D[Restart from what was done, spread over the sets]
   C --> E{Stalled several sessions?}
   D --> E
-  E -- yes --> F[Coach offers a lighter session: 2 steps down, load -10 %]
+  E -- yes --> F[Coach offers a lighter session: -2 reps or -10 s, load -10 %]
   E -- no --> G[Next targets saved]
 ```
 
@@ -104,6 +108,8 @@ src/
 
 **From a release:** download the APK from [Releases](https://github.com/PRochotte/Tuckr/releases/latest) and open it on your Android phone (allow installs from this source).
 
+**Latest build of main:** every push publishes a signed APK in the [`main-build`](https://github.com/PRochotte/Tuckr/releases/tag/main-build) pre-release. It installs over the previous one and keeps your data. How the key works: [docs/signing.md](docs/signing.md).
+
 **From source:**
 
 ```bash
@@ -111,17 +117,18 @@ git clone https://github.com/PRochotte/Tuckr.git
 cd Tuckr
 npm install
 npx expo start            # dev server (Expo Go)
+npm test                  # migration, import and progression checks
 npx expo prebuild -p android && cd android && ./gradlew assembleDebug   # debug APK
 ```
 
-On Windows, `npm run apk` builds a release APK locally (Java 17 and the Android SDK required).
+On Windows, `npm run apk` builds a release APK locally (Java 17 and the Android SDK required), signed with the release key when it is on the PC.
 
 ## Roadmap
 
 - Let users build their own skill trees
 - Resume gently after a long break (reduce targets based on days since the last session)
 - Running goal (e.g. a 10 km target) feeding the plan
-- Unit tests for the progression and planning logic
+- Unit tests for the running plan
 
 ## Author
 
