@@ -35,7 +35,15 @@ export default function ProgramDetail() {
     async (d) => {
       const { journey, slots } = await getProgram(d, id);
       const routineIds = [...new Set(slots.map((s) => s.routine_id))];
-      const routines = await Promise.all(routineIds.map((r) => getRoutineWithItems(d, r)));
+      // each routine of the week, followed by its versions for the days away from home
+      const routines: (Awaited<ReturnType<typeof getRoutineWithItems>> & { version?: string })[] = [];
+      for (const rid of routineIds) {
+        const home = await getRoutineWithItems(d, rid);
+        routines.push(home);
+        const { away_routine_id: away, catchup_routine_id: catchup, name } = home.routine ?? {};
+        if (away) routines.push({ ...(await getRoutineWithItems(d, away)), version: t(`Chez ma copine, à la place de « ${name} »`, `At my girlfriend’s, instead of “${name}”`) });
+        if (catchup) routines.push({ ...(await getRoutineWithItems(d, catchup)), version: t(`Chez moi, à la place de « ${name} », si la séance d’avant était chez ma copine`, `At home, instead of “${name}”, when the session before was at my girlfriend’s`) });
+      }
       const upcoming = await d.getAllAsync<{ id: string; scheduled_on: string; routine_id: string }>(
         "select id, scheduled_on, routine_id from planned_sessions where journey_id = ? and scheduled_on >= ? and status = 'planned' order by scheduled_on limit 6",
         id,
@@ -114,7 +122,7 @@ export default function ProgramDetail() {
       </Card>
 
       <SectionTitle>{t('Routines', 'Routines')}</SectionTitle>
-      {data.routines.map(({ routine, items }) =>
+      {data.routines.map(({ routine, items, version }) =>
         routine ? (
           <Card key={routine.id}>
             <Row style={{ justifyContent: 'space-between' }}>
@@ -127,6 +135,11 @@ export default function ProgramDetail() {
                 </Text>
               ) : null}
             </Row>
+            {version ? (
+              <Text variant="sm" color="accentStrong">
+                {version}
+              </Text>
+            ) : null}
             {items.map((it) => (
               <View key={it.id}>
                 <Text numberOfLines={1}>{it.exercise_name}</Text>

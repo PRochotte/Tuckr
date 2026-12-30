@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1
+
+- The program screen shows the away and catch-up versions of each session
+
 ## v1.1.0
 
 - Home or away: starting a planned session asks where you are and picks the matching version; both tick the same day of the program
